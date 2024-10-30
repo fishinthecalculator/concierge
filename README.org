@@ -24,3 +24,15 @@ autoreconf -vif
 ./configure
 make
 #+END_SRC
+
+* Contributing
+
+All contributions are welcome. If you have commit access please remember to setup the authentication hook with
+
+#+BEGIN_SRC bash
+guix git authenticate --cache-key=channels/concierge --stats b95d48ace0a9fe4098b2372952ecc7458655a6aa "8D10 60B9 6BB8 292E 829B  7249 AED4 1CC1 93B7 01E2"
+#+END_SRC
+
+* License
+
+Unless otherwise stated all the files in this repository are to be considered under the GPL 3.0 terms. You are more than welcome to open issues or send patches.
