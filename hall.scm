@@ -1,6 +1,7 @@
 (hall-description
   (name "concierge")
   (prefix "")
+  (postfix "")
   (version "0.1.0")
   (author "Giacomo Leidi")
   (email "goodoldpaul@autistici.org")
@@ -18,6 +19,7 @@
          "scripts/concierge$"))
   (features
     ((guix #f)
+     (use-guix-specs-for-dependencies #f)
      (native-language-support #f)
      (licensing #t)))
   (files (libraries
@@ -48,7 +50,8 @@
               ".guix/modules/concierge.scm")
             (directory
               ".guix"
-              ((directory "modules" ((scheme-file "concierge")))))
+              ((directory "modules" ((scheme-file "concierge")))
+               (unknown-type "news.txt")))
             (directory
               "build-aux"
               ((scheme-file "test-driver")))

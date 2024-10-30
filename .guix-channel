@@ -2,5 +2,6 @@
 
 (channel
  (version 0)
+ (news-file ".guix/news.txt")
  (url "https://codeberg.org/fishinthecalculator/concierge.git")
  (directory ".guix/modules"))  ;look for package modules under .guix/modules

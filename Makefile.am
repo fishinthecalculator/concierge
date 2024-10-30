@@ -58,6 +58,7 @@ EXTRA_DIST = README.org \
              manifest.scm \
              guix.scm \
              .guix/modules/concierge.scm \
+             .guix/news.txt \
              build-aux/test-driver.scm \
              configure.ac \
              Makefile.am \
