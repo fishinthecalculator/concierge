@@ -2,3 +2,25 @@
 
 #+TITLE: README for Concierge
 
+* Building from source
+
+** Guix
+To build with Guix you just need the ~guix~ command available on your system, then you can run:
+#+BEGIN_SRC bash
+guix build -f guix.scm
+#+END_SRC
+** Autotools
+To use autotools you need at least the following dependencies:
+- autoconf
+- automake
+- guile
+- guile-config
+- guile-goblins
+- make
+- pkg-config
+then you can run:
+#+BEGIN_SRC bash
+autoreconf -vif
+./configure
+make
+#+END_SRC
