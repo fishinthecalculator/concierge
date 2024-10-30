@@ -1,0 +1,58 @@
+(hall-description
+  (name "concierge")
+  (prefix "")
+  (version "0.1.0")
+  (author "Giacomo Leidi")
+  (email "goodoldpaul@autistici.org")
+  (copyright (2024))
+  (synopsis "")
+  (description "")
+  (home-page "")
+  (license gpl3+)
+  (dependencies
+    `(("guile-config" (config) ,guile-config)
+      ("guile-goblins" (goblins) ,guile-goblins)))
+  (skip (".envrc"
+         ".direnv"
+         ".gitignore"
+         "scripts/concierge$"))
+  (features
+    ((guix #f)
+     (native-language-support #f)
+     (licensing #t)))
+  (files (libraries
+           ((directory
+              "concierge"
+              ((scheme-file "hconfig")
+               (hall-file "hconfig.scm.hall")))))
+         (tests ((directory "tests" ())))
+         (programs
+           ((directory "scripts" ((in-file "concierge")))))
+         (documentation
+           ((org-file "README")
+            (symlink "README" "README.org")
+            (text-file "HACKING")
+            (text-file "COPYING")
+            (directory
+              "doc"
+                ((texi-file "concierge")))
+            (text-file "NEWS")
+            (text-file "AUTHORS")
+            (text-file "ChangeLog")))
+         (infrastructure
+           ((text-file "bootstrap")
+            (scheme-file "hall")
+            (scheme-file "manifest")
+            (symlink "guix.scm" ".guix/modules/concierge.scm")
+            (directory
+              ".guix"
+              ((directory
+                 "modules"
+                 ((scheme-file "concierge")))))
+            (directory "m4")
+            (directory
+              "build-aux"
+               ((scheme-file "test-driver")))
+            (autoconf-file "configure")
+            (automake-file "Makefile")
+            (in-file "pre-inst-env")))))

@@ -1,0 +1,23 @@
+(define-module
+  (concierge hconfig)
+  #:use-module
+  (srfi srfi-26)
+  #:export
+  (%version
+    %author
+    %license
+    %copyright
+    %gettext-domain
+    G_
+    N_
+    init-nls
+    init-locale))
+
+(define %version "0.1")
+
+(define %author "Giacomo Leidi")
+
+(define %license 'gpl3+)
+
+(define %copyright '(2024))
+

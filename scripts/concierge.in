@@ -1,0 +1,18 @@
+#!@GUILE@ \
+--no-auto-compile -s
+!#
+;;; SPDX-License-Identifier: AGPL-3.0-or-later
+;;; Copyright © 2024 Giacomo Leidi <goodoldpaul@autistici.org>
+
+(define-module (concierge)
+  #:use-module (config)
+  ;#:use-module (concierge config)
+  )
+
+; (define* (main #:optional (args (command-line)))
+;   (let* ((options (getopt-config-auto args %configuration))
+;          (code (parse-options options)))
+;     (exit code)))
+
+; (main)
+(display "Hello World!")
