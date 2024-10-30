@@ -24,7 +24,8 @@ SUFFIXES = .scm .go
 .scm.go:
 	$(AM_V_GEN)$(top_builddir)/pre-inst-env $(GUILE_TOOLS) compile $(GUILE_TARGET) $(GUILE_WARNINGS) -o "$@" "$<"
 
-SOURCES = concierge/hconfig.scm
+SOURCES = concierge/hconfig.scm \
+          concierge/config.scm
 
 TESTS = 
 
@@ -51,12 +52,12 @@ EXTRA_DIST = README.org \
              NEWS \
              AUTHORS \
              ChangeLog \
-             bootstrap \
              hall.scm \
+             .guix-channel \
+             .guix-authorizations \
              manifest.scm \
              guix.scm \
              .guix/modules/concierge.scm \
-             m4. \
              build-aux/test-driver.scm \
              configure.ac \
              Makefile.am \

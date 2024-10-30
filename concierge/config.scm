@@ -14,15 +14,15 @@
 (define %configuration
   (configuration
    (name 'concierge)
-   (synopsis "The root configuration for concierge-cowork.")
+   (synopsis "The root configuration for concierge.")
    (subcommands
     (list
      (configuration
-      (name 'host)
-      (synopsis "Configuration for the host sub-command."))
+      (name 'get)
+      (synopsis "Configuration for the get sub-command."))
      (configuration
-      (name 'join)
-      (synopsis "Configuration for the join sub-command."))))
+      (name 'set)
+      (synopsis "Configuration for the set sub-command."))))
    (parser sexp-parser)
    (copyright %copyright)
    (version %version)
@@ -33,8 +33,7 @@
   (match (full-command options)
    (("concierge")
     (emit-help options))
-   ;; (("concierge" "host")
-   ;;  (host-coworking))
-   ;; (("concierge" "join")
-   ;;  (join-coworking))
-   ))
+   (("concierge" "set")
+    (display "Set\n"))
+   (("concierge" "get")
+    (display "Get\n"))))

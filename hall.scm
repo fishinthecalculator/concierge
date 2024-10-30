@@ -23,9 +23,10 @@
   (files (libraries
            ((directory
               "concierge"
-              ((scheme-file "hconfig")
-               (hall-file "hconfig.scm.hall")))))
-         (tests ((directory "tests" ())))
+              ((hall-file "hconfig.scm.hall")
+               (scheme-file "hconfig")
+               (scheme-file "config")))))
+         (tests ())
          (programs
            ((directory "scripts" ((in-file "concierge")))))
          (documentation
@@ -33,26 +34,24 @@
             (symlink "README" "README.org")
             (text-file "HACKING")
             (text-file "COPYING")
-            (directory
-              "doc"
-                ((texi-file "concierge")))
+            (directory "doc" ((texi-file "concierge")))
             (text-file "NEWS")
             (text-file "AUTHORS")
             (text-file "ChangeLog")))
          (infrastructure
-           ((text-file "bootstrap")
-            (scheme-file "hall")
+           ((scheme-file "hall")
+            (text-file ".guix-channel")
+            (text-file ".guix-authorizations")
             (scheme-file "manifest")
-            (symlink "guix.scm" ".guix/modules/concierge.scm")
+            (symlink
+              "guix.scm"
+              ".guix/modules/concierge.scm")
             (directory
               ".guix"
-              ((directory
-                 "modules"
-                 ((scheme-file "concierge")))))
-            (directory "m4")
+              ((directory "modules" ((scheme-file "concierge")))))
             (directory
               "build-aux"
-               ((scheme-file "test-driver")))
+              ((scheme-file "test-driver")))
             (autoconf-file "configure")
             (automake-file "Makefile")
             (in-file "pre-inst-env")))))
