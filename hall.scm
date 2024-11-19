@@ -25,12 +25,19 @@
   (files (libraries
            ((directory
               "concierge"
-              ((hall-file "hconfig.scm.hall")
+              ((directory
+                 "daemon"
+                 ((scheme-file "main")
+                  (scheme-file "config")))
+               (hall-file "hconfig.scm.hall")
                (scheme-file "hconfig")
                (scheme-file "config")))))
          (tests ())
          (programs
-           ((directory "scripts" ((in-file "concierge")))))
+           ((directory
+              "scripts"
+              ((in-file "concierge-daemon")
+               (in-file "concierge")))))
          (documentation
            ((org-file "README")
             (symlink "README" "README.org")

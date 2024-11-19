@@ -1,4 +1,5 @@
-bin_SCRIPTS = scripts/concierge
+bin_SCRIPTS = scripts/concierge-daemon \
+              scripts/concierge
 
 nodist_noinst_SCRIPTS = pre-inst-env
 
@@ -24,7 +25,9 @@ SUFFIXES = .scm .go
 .scm.go:
 	$(AM_V_GEN)$(top_builddir)/pre-inst-env $(GUILE_TOOLS) compile $(GUILE_TARGET) $(GUILE_WARNINGS) -o "$@" "$<"
 
-SOURCES = concierge/hconfig.scm \
+SOURCES = concierge/daemon/main.scm \
+          concierge/daemon/config.scm \
+          concierge/hconfig.scm \
           concierge/config.scm
 
 TESTS = 
