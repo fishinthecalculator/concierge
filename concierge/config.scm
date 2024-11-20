@@ -8,6 +8,7 @@
   #:use-module (config parser sexp)
   #:use-module (ice-9 match)
   #:use-module (concierge hconfig)
+  #:use-module (concierge main)
   #:export (%configuration
             parse-options))
 
@@ -15,13 +16,28 @@
   (configuration
    (name 'concierge)
    (synopsis "The root configuration for concierge.")
+   (keywords
+    (list
+     (setting
+      (name 'daemon)
+      (handler identity) (test string?) (example "ocapn://QmaF3aMLKJwLMNjiiKTiCiSG7zo4QVBYY4QhnuWR3bXvy9.libp2p/s/zu-WX43PsmLLSm4UFC7koQkfo9415nP1wRji6Ot8ukw")
+      (default #f)
+      (synopsis "The URL for the daemon component.")
+      (description "The sturdyref to the daemon actor codified as an OCAPN URL."))))
    (subcommands
     (list
      (configuration
       (name 'get)
+      (wanted '((keywords . (daemon))))
+      (arguments
+       (list
+        (argument
+         (name 'secret) (test string?) (handler identity)
+         (example "keycloak"))))
       (synopsis "Configuration for the get sub-command."))
      (configuration
       (name 'set)
+      (wanted '((keywords . (daemon))))
       (synopsis "Configuration for the set sub-command."))))
    (parser sexp-parser)
    (copyright %copyright)
@@ -36,4 +52,4 @@
    (("concierge" "set")
     (display "Set\n"))
    (("concierge" "get")
-    (display "Get\n"))))
+    (main options))))
