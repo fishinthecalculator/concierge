@@ -27,8 +27,9 @@ SUFFIXES = .scm .go
 
 SOURCES = concierge/daemon/main.scm \
           concierge/daemon/config.scm \
-          concierge/hconfig.scm \
-          concierge/config.scm
+          concierge/main.scm \
+          concierge/config.scm \
+          concierge/hconfig.scm
 
 TESTS = 
 
@@ -60,6 +61,7 @@ EXTRA_DIST = README.org \
              .guix-authorizations \
              manifest.scm \
              guix.scm \
+             .guix/modules/concierge-container.scm \
              .guix/modules/concierge.scm \
              .guix/news.txt \
              build-aux/test-driver.scm \

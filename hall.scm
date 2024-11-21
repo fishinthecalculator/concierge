@@ -16,7 +16,9 @@
   (skip (".envrc"
          ".direnv"
          ".gitignore"
-         "scripts/concierge$"))
+         "scripts/concierge$"
+         "scripts/concierge-daemon$"
+         ".*\\.go$"))
   (features
     ((guix #f)
      (use-guix-specs-for-dependencies #f)
@@ -29,9 +31,10 @@
                  "daemon"
                  ((scheme-file "main")
                   (scheme-file "config")))
-               (hall-file "hconfig.scm.hall")
+               (scheme-file "main")
+               (scheme-file "config")
                (scheme-file "hconfig")
-               (scheme-file "config")))))
+               (hall-file "hconfig.scm.hall")))))
          (tests ())
          (programs
            ((directory
@@ -57,7 +60,10 @@
               ".guix/modules/concierge.scm")
             (directory
               ".guix"
-              ((directory "modules" ((scheme-file "concierge")))
+              ((directory
+                 "modules"
+                 ((scheme-file "concierge-container")
+                  (scheme-file "concierge")))
                (unknown-type "news.txt")))
             (directory
               "build-aux"
