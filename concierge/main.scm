@@ -36,4 +36,4 @@
 
   (wait stop-condition)
 
-  (display "end\n"))
+  (format #t "Bye!~%"))

@@ -28,6 +28,7 @@ SUFFIXES = .scm .go
 SOURCES = concierge/daemon/main.scm \
           concierge/daemon/config.scm \
           concierge/main.scm \
+          concierge/actors.scm \
           concierge/config.scm \
           concierge/hconfig.scm
 
