@@ -3,6 +3,8 @@
 (define-module (concierge-container)
   #:use-module (guix gexp)
   #:use-module (gnu)
+  #:use-module (gnu packages base)
+  #:use-module (gnu packages certs)
   #:use-module (gnu services)
   #:use-module (gnu services base)
   #:use-module (gnu services desktop)
@@ -20,7 +22,7 @@
      %base-file-systems)
     (host-name "concierge-system")
     (packages
-     (list coreutils concierge.git))
+     (list coreutils concierge.git nss-certs))
 
     (services
      (append

@@ -71,6 +71,8 @@
                                            (assoc-ref inputs input)
                                            path))
                                         ,''("guile-config"
+                                            "guile-gcrypt"
+                                            "guile-gnutls"
                                             "guile-goblins"))))))
                     (out (assoc-ref outputs "out"))
                     (bin (string-append out "/bin/"))
