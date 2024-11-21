@@ -4,6 +4,7 @@
   #:use-module (guix gexp)
   #:use-module (gnu)
   #:use-module (gnu services)
+  #:use-module (gnu services base)
   #:use-module (gnu services desktop)
   #:use-module (gnu services networking)
   #:use-module (small-guix services spritely)
@@ -19,10 +20,12 @@
      %base-file-systems)
     (host-name "concierge-system")
     (packages
-     (list concierge.git))
+     (list coreutils concierge.git))
 
     (services
+     (append
+      (modify-services %base-services
+        (delete guix-service-type))
       (list
        (service dhcp-client-service-type)
-       (service spritely-libp2p-daemon-service-type)
-       (service udev-service-type)))))
+       (service spritely-libp2p-daemon-service-type))))))
