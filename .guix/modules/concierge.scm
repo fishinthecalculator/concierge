@@ -71,6 +71,7 @@
                                            (assoc-ref inputs input)
                                            path))
                                         ,''("guile-config"
+                                            "guile-fibers"
                                             "guile-gcrypt"
                                             "guile-gnutls"
                                             "guile-goblins"))))))
