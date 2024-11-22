@@ -6,9 +6,10 @@
   #:use-module (config api)
   #:use-module (config licenses)
   #:use-module (config parser sexp)
-  #:use-module (ice-9 match)
   #:use-module (concierge hconfig)
   #:use-module (concierge main)
+  #:use-module (srfi srfi-1)
+  #:use-module (ice-9 match)
   #:export (%configuration
             parse-options))
 
@@ -38,6 +39,14 @@
      (configuration
       (name 'set)
       (wanted '((keywords . (daemon))))
+      (arguments
+       (list
+        (argument
+         (name 'secret) (test string?) (handler identity)
+         (example "keycloak"))
+        (argument
+         (name 'value) (test string?) (handler identity)
+         (example "keycloak-secret"))))
       (synopsis "Configuration for the set sub-command."))))
    (parser sexp-parser)
    (copyright %copyright)
@@ -46,10 +55,9 @@
    (author %author)))
 
 (define (parse-options options)
-  (match (full-command options)
+  (define command (full-command options))
+  (match command
    (("concierge")
     (emit-help options))
-   (("concierge" "set")
-    (display "Set\n"))
-   (("concierge" "get")
-    (main options))))
+   (_
+    (main (second command) options))))

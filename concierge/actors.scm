@@ -5,7 +5,10 @@
   #:use-module (config)
   #:use-module (goblins)
   #:use-module (goblins ghash)
+  #:use-module (goblins actor-lib cell)
   #:use-module (goblins actor-lib common)
+  #:use-module (goblins actor-lib methods)
+  #:use-module (goblins ocapn ids)
   #:export (^secrets-store
             ^secrets-store-sref))
 
