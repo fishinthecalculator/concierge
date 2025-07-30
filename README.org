@@ -49,7 +49,7 @@ Otherwise, if you already have a ~.config/guix/channels.scm~ you can simply prep
 
 *** What is a Guix channel?
 
-A [[https://guix.gnu.org/en/manual/devel/en/guix.html#Channels][channel]] is roughly the Guix equivalent of the AUR or container registries. It's a software repository providing Guix package and service definitions.
+A [[https://guix.gnu.org/manual/devel/en/guix.html#Channels][channel]] is roughly the Guix equivalent of the AUR or container registries. It's a software repository providing Guix package and service definitions.
 
 * Building from source
 
