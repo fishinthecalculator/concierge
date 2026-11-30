@@ -101,9 +101,11 @@ what was printed to the output port."
         (call-with-values (lambda () (client-get "new")) (lambda (code _) code))))
 
 (test-equal "remove a missing secret over CapTP"
-  0
-  (remove-secret client-vat (enliven-store) "missing"
-                 #:error-port (open-output-string)))
+  '(1 "No secret named \"missing\".\n")
+  (let* ((error-port (open-output-string))
+         (code (remove-secret client-vat (enliven-store) "missing"
+                              #:error-port error-port)))
+    (list code (get-output-string error-port))))
 
 (test-equal "fail without --daemon"
   '(2 "No daemon given: pass --daemon=<sturdyref>.\n")

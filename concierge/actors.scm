@@ -38,8 +38,9 @@ Methods:
 'get name': Return the secret actor for NAME, or #f if there is none.
 'set name value': Set the value of NAME to VALUE, spawning a new secret
 if NAME does not exist yet.
-'remove name': Forget the secret for NAME.  Do nothing if there is
-none.  References to the secret handed out earlier keep working."
+'remove name': Forget the secret for NAME.  Return #t if there was a
+secret named NAME and #f otherwise.  References to the secret handed out
+earlier keep working."
   (methods
    ((get name)
     ($ secrets 'ref name))
@@ -49,10 +50,26 @@ none.  References to the secret handed out earlier keep working."
           ($ s 'set value)
           ($ secrets 'set name (spawn ^secret value)))))
    ((remove name)
-    ($ secrets 'remove name))))
+    (and ($ secrets 'ref name)
+         (begin
+           ($ secrets 'remove name)
+           #t)))))
 
 (define-actor (^secrets-store-sref bcom mycapn netlayer secrets-store
                                    #:optional [swiss-num (spawn ^cell)])
+  "Construct an actor that returns a sturdyref to SECRETS-STORE on
+NETLAYER.
+
+MYCAPN is the CapTP manager that NETLAYER is registered with.
+SWISS-NUM is a '^cell' that caches the store's swiss number. It defaults to an
+empty '^cell'.
+
+Calling the actor with no arguments returns a promise for the
+sturdyref.  On the first call, it registers SECRETS-STORE with MYCAPN
+and caches the swiss number it gets.  Later calls rebuild the sturdyref
+from that cached number and NETLAYER's current location, so the
+store keeps the same swiss number across restarts and earlier
+sturdyrefs stay valid as long as NETLAYER's location stays the same."
   (lambda ()
     (if ($ swiss-num)
         (on (<- netlayer 'our-location)

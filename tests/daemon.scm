@@ -55,6 +55,19 @@
                           (spawn ^secrets-store))
                         (make-bloblin-store directory)))
 
+(test-equal "remove reports whether the name existed"
+  '(#t #f #f)
+  (let-values (((vat store)
+                (spawn-persistent-vat secrets-env
+                                      (lambda ()
+                                        (spawn ^secrets-store))
+                                      (make-memory-store))))
+    (with-vat vat
+      ($ store 'set "password" "secret"))
+    (list (with-vat vat ($ store 'remove "password"))
+          (with-vat vat ($ store 'remove "password"))
+          (with-vat vat ($ store 'get "password")))))
+
 (test-equal "the CLI value wins over the environment"
   "/cli"
   (with-environment '(("CONCIERGE_STATE_DIRECTORY" . "/env")
