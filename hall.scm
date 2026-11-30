@@ -46,6 +46,7 @@
                  ((scheme-file "main") (scheme-file "config")))
                (scheme-file "main")
                (scheme-file "actors")
+               (scheme-file "secrets")
                (scheme-file "config")
                (scheme-file "hconfig")
                (hall-file "hconfig.scm.hall")))))

@@ -47,7 +47,16 @@
         (argument
          (name 'value) (test string?) (handler identity)
          (example "keycloak-secret"))))
-      (synopsis "Configuration for the set sub-command."))))
+      (synopsis "Configuration for the set sub-command."))
+     (configuration
+      (name 'remove)
+      (wanted '((keywords . (daemon))))
+      (arguments
+       (list
+        (argument
+         (name 'secret) (test string?) (handler identity)
+         (example "keycloak"))))
+      (synopsis "Configuration for the remove sub-command."))))
    (parser sexp-parser)
    (copyright %copyright)
    (version %version)
