@@ -20,6 +20,6 @@
     (with-vat vat
       ($ store 'set "password" "secret"))
     (with-vat vat
-      ($ store 'get "password"))))
+      ($ ($ store 'get "password") 'get))))
 
 (test-end "daemon")
