@@ -6,11 +6,28 @@
   #:use-module (goblins actor-lib cell)
   #:use-module (goblins actor-lib common)
   #:use-module (goblins ocapn netlayer libp2p)
+  #:use-module (ice-9 exceptions)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-9)
-  #:export (supported-netlayers
+  #:use-module (concierge errors)
+  #:export (&unsupported-netlayer-error
+            unsupported-netlayer-error?
+            unsupported-netlayer-error-name
+            supported-netlayers
             netlayers-env
             netlayer-for))
+
+;; Raised when asked for a netlayer the daemon does not support.
+(define-exception-type &unsupported-netlayer-error &concierge-error
+  make-unsupported-netlayer-error
+  unsupported-netlayer-error?
+  (name unsupported-netlayer-error-name))
+
+(define (unsupported-netlayer-error name)
+  (make-exception
+   (make-unsupported-netlayer-error name)
+   (make-exception-with-message "Unsupported netlayer")
+   (make-exception-with-irritants (list name))))
 
 ;; A netlayer the daemon can host the store on.  ENV is its persistence
 ;; env and SPAWN a thunk that spawns it.
@@ -29,11 +46,11 @@
   (map netlayer-type-name %netlayer-types))
 
 (define (netlayer-type-ref name)
-  "Return the netlayer type called NAME, or raise an error if NAME is
-not supported."
+  "Return the netlayer type called NAME, or raise an
+'&unsupported-netlayer-error' if NAME is not supported."
   (or (find (lambda (type) (eq? (netlayer-type-name type) name))
             %netlayer-types)
-      (error "Unsupported netlayer:" name)))
+      (raise-exception (unsupported-netlayer-error name))))
 
 ;; Persistence env of every netlayer, plus common-env for the '^cell'
 ;; that keeps the libp2p netlayer.  It includes every netlayer, so restoring

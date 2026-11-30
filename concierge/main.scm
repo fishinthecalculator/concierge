@@ -8,12 +8,29 @@
   #:use-module (goblins ocapn netlayer libp2p)
   #:use-module (goblins ocapn captp)
   #:use-module (goblins ocapn ids)
+  #:use-module (concierge errors)
   #:use-module (concierge await)
+  #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
-  #:export (get-secret
+  #:export (&unknown-subcommand-error
+            unknown-subcommand-error?
+            unknown-subcommand-error-subcommand
+            get-secret
             set-secret
             remove-secret
             main))
+
+;; Raised when asked to run a subcommand the client does not know.
+(define-exception-type &unknown-subcommand-error &concierge-error
+  make-unknown-subcommand-error
+  unknown-subcommand-error?
+  (subcommand unknown-subcommand-error-subcommand))
+
+(define (unknown-subcommand-error subcommand)
+  (make-exception
+   (make-unknown-subcommand-error subcommand)
+   (make-exception-with-message "Unknown subcommand")
+   (make-exception-with-irritants (list subcommand))))
 
 (define* (get-secret vat secrets-store-vow secret-name
                      #:key
@@ -103,4 +120,4 @@ without connecting if no daemon was given."
     ("remove"
      (remove-secret vat secrets-store-vow secret-name))
     (_
-     (error "Unknown command."))))
+     (raise-exception (unknown-subcommand-error subcommand)))))

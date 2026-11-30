@@ -13,12 +13,28 @@
   #:use-module (goblins persistence-store bloblin)
   #:use-module (goblins sleep-strategy lru)
   #:use-module (fibers conditions)
+  #:use-module (ice-9 exceptions)
   #:use-module (concierge actors)
   #:use-module (concierge daemon netlayers)
+  #:use-module (concierge errors)
   #:use-module (concierge utils)
-  #:export (register-store
+  #:export (&state-directory-error
+            state-directory-error?
+            register-store
             state-directory
             main))
+
+;; Raised when no state directory is configured.
+(define-exception-type &state-directory-error &concierge-error
+  make-state-directory-error
+  state-directory-error?)
+
+(define (state-directory-error)
+  (make-exception
+   (make-state-directory-error)
+   (make-exception-with-message
+    "Cannot find a state directory: set --state-directory, \
+CONCIERGE_STATE_DIRECTORY, XDG_STATE_HOME, or HOME.")))
 
 (define (register-store mycapn netlayers store swiss-num)
   "Register STORE with MYCAPN and return a promise for its sturdyrefs,
@@ -52,7 +68,7 @@ unset or empty."
 Use the first non-empty value among CLI-VALUE, the
 CONCIERGE_STATE_DIRECTORY environment variable, and
 $XDG_STATE_HOME/concierge.  Fall back to $HOME/.local/state/concierge,
-and raise an error if HOME is not set either."
+and raise a '&state-directory-error' if HOME is not set either."
   (define (in-state-home state-home)
     (string-append state-home "/concierge"))
   (cond ((and cli-value (not (string-null? cli-value))) cli-value)
@@ -62,8 +78,7 @@ and raise an error if HOME is not set either."
          => (lambda (home)
               (in-state-home (string-append home "/.local/state"))))
         (else
-         (error "Cannot find a state directory: set --state-directory, \
-CONCIERGE_STATE_DIRECTORY, XDG_STATE_HOME, or HOME."))))
+         (raise-exception (state-directory-error)))))
 
 (define* (main #:optional cli-state-directory
                #:key max-bloblin-files (netlayers '(libp2p)))

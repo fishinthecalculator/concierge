@@ -46,6 +46,7 @@
                  ((scheme-file "main")
                   (scheme-file "config")
                   (scheme-file "netlayers")))
+               (scheme-file "errors")
                (scheme-file "main")
                (scheme-file "actors")
                (scheme-file "await")

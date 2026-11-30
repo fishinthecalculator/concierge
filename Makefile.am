@@ -25,7 +25,8 @@ SUFFIXES = .scm .go
 .scm.go:
 	$(AM_V_GEN)$(top_builddir)/pre-inst-env $(GUILE_TOOLS) compile $(GUILE_TARGET) $(GUILE_WARNINGS) -o "$@" "$<"
 
-SOURCES = concierge/daemon/netlayers.scm \
+SOURCES = concierge/errors.scm \
+          concierge/daemon/netlayers.scm \
           concierge/daemon/main.scm \
           concierge/daemon/config.scm \
           concierge/main.scm \
