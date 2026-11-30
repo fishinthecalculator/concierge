@@ -8,7 +8,10 @@
   #:use-module (config licenses)
   #:use-module (config parser sexp)
   #:use-module (ice-9 match)
+  #:use-module (srfi srfi-1)
+  #:use-module (srfi srfi-26)
   #:use-module (concierge hconfig)
+  #:use-module (concierge daemon netlayers)
   #:use-module (concierge daemon main)
   #:export (%configuration
             parse-options))
@@ -47,7 +50,27 @@ XDG_STATE_HOME is not set."))
          (description "The maximum number of Bloblin files to keep in the state
 directory.  Older files are deleted.  Removed secrets stay readable in
 old files until they are deleted, so a small number limits how long
-they linger on disk.  The default is to keep every file."))))
+they linger on disk.  The default is to keep every file."))
+        (setting
+         (name 'netlayer)
+         (merge-strategy cons)
+         (handler (lambda (value)
+                    (delete-duplicates
+                     (map string->symbol
+                          (if (list? value) value (list value))))))
+         (test (lambda (value)
+                 (and (pair? value)
+                      (every (cut memq <> supported-netlayers) value))))
+         (example "libp2p")
+         (default '(libp2p))
+         (synopsis "A netlayer to host the store on.  Repeat it to use several.")
+         (description (string-append
+                       "An OCapN netlayer clients can use to reach the store.
+Repeat the option to host the store on several netlayers at once.
+Supported netlayers: "
+                       (string-join (map symbol->string supported-netlayers)
+                                    ", ")
+                       ".  The default is libp2p.")))))
       (synopsis "Configuration for the host sub-command."))))
    (parser sexp-parser)
    (copyright %copyright)
@@ -61,4 +84,5 @@ they linger on disk.  The default is to keep every file."))))
     (emit-help options))
    (("concierge-daemon" "host")
     (main (option-ref options 'state-directory)
-          #:max-bloblin-files (option-ref options 'max-bloblin-files)))))
+          #:max-bloblin-files (option-ref options 'max-bloblin-files)
+          #:netlayers (option-ref options 'netlayer)))))

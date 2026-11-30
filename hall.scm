@@ -43,7 +43,9 @@
               "concierge"
               ((directory
                  "daemon"
-                 ((scheme-file "main") (scheme-file "config")))
+                 ((scheme-file "main")
+                  (scheme-file "config")
+                  (scheme-file "netlayers")))
                (scheme-file "main")
                (scheme-file "actors")
                (scheme-file "secrets")

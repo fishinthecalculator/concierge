@@ -9,12 +9,12 @@
   #:use-module (goblins actor-lib common)
   #:use-module (goblins actor-lib joiners)
   #:use-module (goblins ocapn captp)
-  #:use-module (goblins ocapn netlayer libp2p)
   #:use-module (goblins ocapn ids)
   #:use-module (goblins persistence-store bloblin)
   #:use-module (goblins sleep-strategy lru)
   #:use-module (fibers conditions)
   #:use-module (concierge actors)
+  #:use-module (concierge daemon netlayers)
   #:use-module (concierge utils)
   #:export (register-store
             state-directory
@@ -66,9 +66,10 @@ and raise an error if HOME is not set either."
 CONCIERGE_STATE_DIRECTORY, XDG_STATE_HOME, or HOME."))))
 
 (define* (main #:optional cli-state-directory
-               #:key max-bloblin-files)
-  "Host the secrets store on libp2p, keeping its state in the directory
-chosen by 'state-directory' from CLI-STATE-DIRECTORY.  Keep at most
+               #:key max-bloblin-files (netlayers '(libp2p)))
+  "Host the secrets store on NETLAYERS, a non-empty list of names from
+'supported-netlayers', keeping its state in the directory chosen by
+'state-directory' from CLI-STATE-DIRECTORY.  Keep at most
 MAX-BLOBLIN-FILES state files per vat, or all of them if it is #f.
 
 The secrets live in their own vat with sleepy actors, so idle secrets
@@ -89,20 +90,16 @@ libp2p netlayer."
      #:sleep-strategy (sleep:lru)))
   (define-values (network-vat libp2p-netlayer swiss-num)
     (spawn-persistent-vat
-     (persistence-env-compose common-env libp2p-netlayer-env)
+     (persistence-env-compose common-env netlayers-env)
      (lambda ()
        (values (spawn ^cell) (spawn ^cell)))
      (store-in "network")
      #:name 'network))
 
   (with-vat network-vat
-    ;; The libp2p daemon generates the netlayer's private key and the
-    ;; netlayer has no method to read it back, so keep the netlayer
-    ;; itself to keep its identity.
-    (let* ((netlayers (list (or ($ libp2p-netlayer)
-                                (let ((netlayer (spawn ^libp2p-netlayer)))
-                                  ($ libp2p-netlayer netlayer)
-                                  netlayer))))
+    (let* ((netlayers (map (lambda (name)
+                             (netlayer-for name libp2p-netlayer))
+                           netlayers))
            (mycapn (apply spawn-mycapn netlayers)))
       (on (register-store mycapn netlayers store swiss-num)
           (lambda (srefs)
