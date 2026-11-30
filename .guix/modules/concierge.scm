@@ -65,16 +65,12 @@
                     (list env
                           ":"
                           'prefix
+                          ;; Every input with Guile modules, including
+                          ;; the transitive propagated ones.
                           (cons modules
-                                (map (lambda (input)
-                                       (string-append
-                                        (assoc-ref inputs input)
-                                        path))
-                                     ,''("guile-config"
-                                         "guile-fibers"
-                                         "guile-gcrypt"
-                                         "guile-gnutls"
-                                         "guile-goblins"))))))
+                                (search-path-as-list
+                                 (list (string-drop path 1))
+                                 (map cdr inputs))))))
                  (out (assoc-ref outputs "out"))
                  (bin (string-append out "/bin/"))
                  (site (uncompiled-dir out "")))
