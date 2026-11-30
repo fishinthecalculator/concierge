@@ -14,17 +14,17 @@
 (define (get secrets-store-vow stop-condition options)
   (define secret-name (option-ref options '(secret)))
   (on (<- secrets-store-vow 'get secret-name)
-        (lambda (secret-value)
-          (format #t "Secret value: ~a\n" secret-value)
-          (signal-condition! stop-condition))))
+      (lambda (secret-value)
+        (format #t "Secret value: ~a\n" secret-value)
+        (signal-condition! stop-condition))))
 
 (define (set secrets-store-vow stop-condition options)
   (define secret-name (option-ref options '(secret)))
   (define secret-value (option-ref options '(value)))
   (on (<- secrets-store-vow 'set secret-name secret-value)
-        (lambda args
-          (format #t "args: ~a\n" args)
-          (signal-condition! stop-condition))))
+      (lambda args
+        (format #t "args: ~a\n" args)
+        (signal-condition! stop-condition))))
 
 (define (main subcommand options)
   (define secrets-store-sref-arg (option-ref options 'daemon))

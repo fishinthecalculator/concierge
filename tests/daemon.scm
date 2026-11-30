@@ -8,15 +8,12 @@
   #:use-module (srfi srfi-11)
   #:use-module (srfi srfi-64))
 
-(define env
-  (namespace-env (concierge secrets) ^secrets-store))
-
 (test-begin "daemon")
 
 (test-equal "set a secret and get it back"
   "secret"
   (let-values (((vat store)
-                (spawn-persistent-vat env
+                (spawn-persistent-vat secrets-env
                                       (lambda ()
                                         (spawn ^secrets-store))
                                       (make-memory-store))))

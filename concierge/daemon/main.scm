@@ -14,7 +14,7 @@
 
 (define env
   (persistence-env-compose
-   (namespace-env (concierge secrets) ^secrets-store ^secrets-store-sref)
+   secrets-env
    captp-env libp2p-netlayer-env))
 
 (define (main)

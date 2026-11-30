@@ -8,18 +8,25 @@
   #:use-module (goblins actor-lib common)
   #:use-module (goblins actor-lib methods)
   #:use-module (goblins ocapn ids)
-  #:export (^secrets-store
+  #:export (secrets-env
+            ^secrets-store
             ^secrets-store-sref))
 
-(define-actor (^secrets-store _bcom)
-  (define secrets
-    (spawn ^ghash))
+(define-actor (^secret bcom value)
+  (methods
+   ((get) value)
+   ((set new) (bcom (^secret bcom new)))))
 
+(define-actor (^secrets-store _bcom #:optional [secrets (spawn ^ghash)])
   (methods
    ((get name)
-    ($ secrets 'ref name))
+    (let ((s ($ secrets 'ref name)))
+      (and s ($ s 'get))))
    ((set name value)
-    ($ secrets 'set name value))))
+    (let ((s ($ secrets 'ref name)))
+      (if s
+          ($ s 'set value)
+          ($ secrets 'set name (spawn ^secret value)))))))
 
 (define-actor (^secrets-store-sref bcom mycapn netlayer secrets-store
                                    #:optional [swiss-num (spawn ^cell)])
@@ -34,3 +41,13 @@
               ($ swiss-num (ocapn-sturdyref-swiss-num sref))
               sref)
             #:promise? #t))))
+
+;; Persistence environment for concierge's actors.  It includes
+;; common-env (and so cell-env) for the ^ghash and ^cell they spawn.
+(define secrets-env
+  (persistence-env-compose
+   (namespace-env (concierge secrets)
+                  ^secret
+                  ^secrets-store
+                  ^secrets-store-sref)
+   common-env))
