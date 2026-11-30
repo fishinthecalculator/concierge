@@ -14,6 +14,7 @@
   #:use-module (goblins sleep-strategy lru)
   #:use-module (fibers conditions)
   #:use-module (ice-9 exceptions)
+  #:use-module (ice-9 match)
   #:use-module (concierge actors)
   #:use-module (concierge daemon netlayers)
   #:use-module (concierge errors)
@@ -56,29 +57,31 @@ same.  This is supposed to be called from the vat of MYCAPN."
              locations))
       #:promise? #t))
 
-(define (non-empty-getenv name)
-  "Return the value of the environment variable NAME, or #f if it is
-unset or empty."
-  (let ((value (getenv name)))
-    (and value (not (string-null? value)) value)))
-
-(define* (state-directory #:optional cli-value)
+(define* (state-directory #:optional cli-value #:key (getenv getenv))
   "Return the directory where the daemon keeps its state.
 
 Use the first non-empty value among CLI-VALUE, the
 CONCIERGE_STATE_DIRECTORY environment variable, and
 $XDG_STATE_HOME/concierge.  Fall back to $HOME/.local/state/concierge,
-and raise a '&state-directory-error' if HOME is not set either."
+and raise a '&state-directory-error' if HOME is not set either.
+
+GETENV is a procedure that defaults to the usual Guile behavior. It can be
+used in tests to mock an environment."
+  (define (non-empty value)
+    (and value (not (string-null? value)) value))
   (define (in-state-home state-home)
     (string-append state-home "/concierge"))
-  (cond ((and cli-value (not (string-null? cli-value))) cli-value)
-        ((non-empty-getenv "CONCIERGE_STATE_DIRECTORY"))
-        ((non-empty-getenv "XDG_STATE_HOME") => in-state-home)
-        ((non-empty-getenv "HOME")
-         => (lambda (home)
-              (in-state-home (string-append home "/.local/state"))))
-        (else
-         (raise-exception (state-directory-error)))))
+  (match (map non-empty
+              (list cli-value
+                    (getenv "CONCIERGE_STATE_DIRECTORY")
+                    (getenv "XDG_STATE_HOME")
+                    (getenv "HOME")))
+    (((? string? directory) _ _ _) directory)
+    ((#f (? string? directory) _ _) directory)
+    ((#f #f (? string? state-home) _) (in-state-home state-home))
+    ((#f #f #f (? string? home))
+     (in-state-home (string-append home "/.local/state")))
+    ((#f #f #f #f) (raise-exception (state-directory-error)))))
 
 (define* (main #:optional cli-state-directory
                #:key max-bloblin-files (netlayers '(libp2p)))
@@ -112,13 +115,14 @@ libp2p netlayer."
      #:name 'network))
 
   (with-vat network-vat
-    (let* ((netlayers (map (lambda (name)
-                             (netlayer-for name libp2p-netlayer))
-                           netlayers))
-           (mycapn (apply spawn-mycapn netlayers)))
-      (on (register-store mycapn netlayers store swiss-num)
-          (lambda (srefs)
-            (for-each (lambda (sref)
-                        (format #t "Connect to: ~a\n" (ocapn-id->string sref)))
-                      srefs)))))
+    (define hosted-netlayers
+      (map (lambda (name)
+             (netlayer-for name libp2p-netlayer))
+           netlayers))
+    (define mycapn (apply spawn-mycapn hosted-netlayers))
+    (on (register-store mycapn hosted-netlayers store swiss-num)
+        (lambda (srefs)
+          (for-each (lambda (sref)
+                      (format #t "Connect to: ~a\n" (ocapn-id->string sref)))
+                    srefs))))
   (wait (make-condition)))

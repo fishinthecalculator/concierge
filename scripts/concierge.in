@@ -9,8 +9,7 @@
   #:use-module (concierge config))
 
 (define* (main #:optional (args (command-line)))
-  (let* ((options (getopt-config-auto args %configuration))
-         (code (parse-options options)))
-    (exit code)))
+  (define options (getopt-config-auto args %configuration))
+  (exit (parse-options options)))
 
 (main)

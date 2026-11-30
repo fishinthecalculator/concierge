@@ -46,49 +46,46 @@
         'install
         'hall-wrap-binaries
         (lambda* (#:key inputs outputs #:allow-other-keys)
-          (let* ((compiled-dir
-                  (lambda (out version)
-                    (string-append
-                     out
-                     "/lib/guile/"
-                     version
-                     "/site-ccache")))
-                 (uncompiled-dir
-                  (lambda (out version)
-                    (string-append
-                     out
-                     "/share/guile/site"
-                     (if (string-null? version) "" "/")
-                     version)))
+          (define (compiled-dir out version)
+            (string-append
+             out
+             "/lib/guile/"
+             version
+             "/site-ccache"))
+          (define (uncompiled-dir out version)
+            (string-append
+             out
+             "/share/guile/site"
+             (if (string-null? version) "" "/")
+             version))
+          (define (dep-path env modules path)
+            (list env
+                  ":"
+                  'prefix
+                  ;; Every input with Guile modules, including
+                  ;; the transitive propagated ones.
+                  (cons modules
+                        (search-path-as-list
+                         (list (string-drop path 1))
+                         (map cdr inputs)))))
+          (define out (assoc-ref outputs "out"))
+          (define bin (string-append out "/bin/"))
+          (define site (uncompiled-dir out ""))
+          (match (scandir site)
+            (("." ".." version)
+             (for-each
+              (lambda (file)
+                (wrap-program
+                 (string-append bin file)
                  (dep-path
-                  (lambda (env modules path)
-                    (list env
-                          ":"
-                          'prefix
-                          ;; Every input with Guile modules, including
-                          ;; the transitive propagated ones.
-                          (cons modules
-                                (search-path-as-list
-                                 (list (string-drop path 1))
-                                 (map cdr inputs))))))
-                 (out (assoc-ref outputs "out"))
-                 (bin (string-append out "/bin/"))
-                 (site (uncompiled-dir out "")))
-            (match (scandir site)
-              (("." ".." version)
-               (for-each
-                (lambda (file)
-                  (wrap-program
-                   (string-append bin file)
-                   (dep-path
-                    "GUILE_LOAD_PATH"
-                    (uncompiled-dir out version)
-                    (uncompiled-dir "" version))
-                   (dep-path
-                    "GUILE_LOAD_COMPILED_PATH"
-                    (compiled-dir out version)
-                    (compiled-dir "" version))))
-                ,''("concierge" "concierge-daemon"))))))))))
+                  "GUILE_LOAD_PATH"
+                  (uncompiled-dir out version)
+                  (uncompiled-dir "" version))
+                 (dep-path
+                  "GUILE_LOAD_COMPILED_PATH"
+                  (compiled-dir out version)
+                  (compiled-dir "" version))))
+              ,''("concierge" "concierge-daemon")))))))))
    (native-inputs
     (list autoconf
           automake

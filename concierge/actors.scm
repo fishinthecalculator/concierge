@@ -42,10 +42,10 @@ earlier keep working."
    ((get name)
     ($ secrets 'ref name))
    ((set name value)
-    (let ((s ($ secrets 'ref name)))
-      (if s
-          ($ s 'set value)
-          ($ secrets 'set name (spawn ^secret value)))))
+    (define secret ($ secrets 'ref name))
+    (if secret
+        ($ secret 'set value)
+        ($ secrets 'set name (spawn ^secret value))))
    ((remove name)
     (and ($ secrets 'ref name)
          (begin

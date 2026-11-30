@@ -11,6 +11,7 @@
   #:use-module (concierge config)
   #:use-module (concierge main)
   #:use-module (concierge await)
+  #:use-module (ice-9 receive)
   #:use-module (srfi srfi-64))
 
 ;;; A daemon vat and a client vat talking CapTP over Goblins' fake
@@ -59,48 +60,55 @@ what was printed to the output port."
                 #:error-port (open-output-string)))
   (values code (get-output-string output)))
 
+(define (exit-code-and-errors proc)
+  "Call PROC with a string port for errors.  Return a list of the exit
+code it returns and what it printed to the port."
+  (define error-port (open-output-string))
+  (define code (proc error-port))
+  (list code (get-output-string error-port)))
+
 (test-begin "end-to-end")
 
 (test-equal "get an existing secret over CapTP"
   '(0 "Secret value: secret\n")
-  (call-with-values (lambda () (client-get "password")) list))
+  (receive (code output) (client-get "password") (list code output)))
 
 (test-equal "get a missing secret over CapTP"
   '(1 "")
-  (call-with-values (lambda () (client-get "missing")) list))
+  (receive (code output) (client-get "missing") (list code output)))
 
 (test-equal "set a new secret over CapTP"
   '(0 "Secret value: new-value\n")
   (list (set-secret client-vat (enliven-store) "new" "new-value"
                     #:error-port (open-output-string))
-        (call-with-values (lambda () (client-get "new")) (lambda (_ out) out))))
+        (receive (_ output) (client-get "new") output)))
 
 (test-equal "overwrite a secret over CapTP"
   '(0 "Secret value: newer-value\n")
   (list (set-secret client-vat (enliven-store) "new" "newer-value"
                     #:error-port (open-output-string))
-        (call-with-values (lambda () (client-get "new")) (lambda (_ out) out))))
+        (receive (_ output) (client-get "new") output)))
 
 (test-equal "remove a secret over CapTP"
   '(0 1)
   (list (remove-secret client-vat (enliven-store) "new"
                        #:error-port (open-output-string))
-        (call-with-values (lambda () (client-get "new")) (lambda (code _) code))))
+        (receive (code _) (client-get "new") code)))
 
 (test-equal "remove a missing secret over CapTP"
   '(1 "No secret named \"missing\".\n")
-  (let* ((error-port (open-output-string))
-         (code (remove-secret client-vat (enliven-store) "missing"
-                              #:error-port error-port)))
-    (list code (get-output-string error-port))))
+  (exit-code-and-errors
+   (lambda (error-port)
+     (remove-secret client-vat (enliven-store) "missing"
+                    #:error-port error-port))))
 
 (test-equal "fail without --daemon"
   '(2 "No daemon given: pass --daemon=<sturdyref>.\n")
-  (let* ((error-port (open-output-string))
-         (code (parameterize ((current-error-port error-port))
-                 (parse-options
-                  (getopt-config-auto '("concierge" "get" "password")
-                                      %configuration)))))
-    (list code (get-output-string error-port))))
+  (exit-code-and-errors
+   (lambda (error-port)
+     (parameterize ((current-error-port error-port))
+       (parse-options
+        (getopt-config-auto '("concierge" "get" "password")
+                            %configuration))))))
 
 (test-end "end-to-end")
