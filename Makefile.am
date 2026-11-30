@@ -32,7 +32,8 @@ SOURCES = concierge/daemon/main.scm \
           concierge/config.scm \
           concierge/hconfig.scm
 
-TESTS = tests/daemon.scm
+TESTS = tests/daemon.scm \
+        tests/end-to-end.scm
 
 TEST_EXTENSIONS = .scm
 SCM_LOG_DRIVER =                                \

@@ -49,7 +49,7 @@
                (scheme-file "config")
                (scheme-file "hconfig")
                (hall-file "hconfig.scm.hall")))))
-         (tests ((directory "tests" ((scheme-file "daemon")))))
+         (tests ((directory "tests" ((scheme-file "daemon") (scheme-file "end-to-end")))))
          (programs
            ((directory
               "scripts"
