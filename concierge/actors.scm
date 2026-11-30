@@ -4,7 +4,6 @@
 (define-module (concierge actors)
   #:use-module (config)
   #:use-module (goblins)
-  #:use-module (goblins ghash)
   #:use-module (goblins actor-lib cell)
   #:use-module (goblins actor-lib common)
   #:use-module (goblins actor-lib methods)
