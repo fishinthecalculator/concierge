@@ -3,10 +3,15 @@
 
 (define-module (tests daemon)
   #:use-module (goblins)
+  #:use-module (goblins actor-lib cell)
+  #:use-module (goblins actor-lib methods)
+  #:use-module (goblins ocapn captp)
+  #:use-module (goblins ocapn ids)
   #:use-module (goblins persistence-store bloblin)
   #:use-module (goblins persistence-store memory)
   #:use-module (concierge actors)
   #:use-module (concierge daemon main)
+  #:use-module (fibers conditions)
   #:use-module (srfi srfi-11)
   #:use-module (srfi srfi-64))
 
@@ -103,5 +108,49 @@
      (let-values (((vat store) (spawn-store-vat directory)))
        (with-vat vat
          ($ ($ store 'get "password") 'get))))))
+
+(define (^stub-netlayer _bcom name)
+  "A netlayer called NAME that only knows its own location."
+  (define location (make-ocapn-peer name "stub" #f))
+  (methods
+   ((netlayer-name) name)
+   ((our-location) location)
+   ((self-location? loc) (same-peer-location? location loc))
+   ((setup _conn-establisher) #t)))
+
+(define (await vat thunk)
+  "Call THUNK in VAT and block until the promise it returns is fulfilled.
+Return its value."
+  (define done (make-condition))
+  (define result #f)
+  (with-vat vat
+    (on (thunk)
+        (lambda (value)
+          (set! result value)
+          (signal-condition! done))))
+  (wait done)
+  result)
+
+(test-equal "one sturdyref per netlayer, sharing a swiss number"
+  '((stub-a stub-b) #t #t)
+  (let* ((vat (spawn-vat))
+         (store (with-vat vat (spawn ^secrets-store)))
+         (swiss-num (with-vat vat (spawn ^cell)))
+         (netlayers (with-vat vat
+                      (list (spawn ^stub-netlayer 'stub-a)
+                            (spawn ^stub-netlayer 'stub-b))))
+         (register
+          ;; Each call uses a new mycapn, like each start of the daemon.
+          (lambda ()
+            (await vat
+                   (lambda ()
+                     (register-store (apply spawn-mycapn netlayers)
+                                     netlayers store swiss-num)))))
+         (first (register))
+         (again (register))
+         (swiss-nums (map ocapn-sturdyref-swiss-num first)))
+    (list (map (compose ocapn-peer-transport ocapn-sturdyref-peer) first)
+          (equal? (car swiss-nums) (cadr swiss-nums))
+          (equal? first again))))
 
 (test-end "daemon")

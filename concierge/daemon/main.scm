@@ -5,21 +5,40 @@
 (define-module (concierge daemon main)
   #:use-module (config)
   #:use-module (goblins)
-  #:use-module (goblins ocapn netlayer libp2p)
+  #:use-module (goblins actor-lib cell)
+  #:use-module (goblins actor-lib common)
+  #:use-module (goblins actor-lib joiners)
   #:use-module (goblins ocapn captp)
+  #:use-module (goblins ocapn netlayer libp2p)
   #:use-module (goblins ocapn ids)
   #:use-module (goblins persistence-store bloblin)
   #:use-module (goblins sleep-strategy lru)
   #:use-module (fibers conditions)
   #:use-module (concierge actors)
   #:use-module (concierge utils)
-  #:export (state-directory
+  #:export (register-store
+            state-directory
             main))
 
-(define env
-  (persistence-env-compose
-   secrets-env
-   captp-env libp2p-netlayer-env))
+(define (register-store mycapn netlayers store swiss-num)
+  "Register STORE with MYCAPN and return a promise for its sturdyrefs,
+one for each netlayer in NETLAYERS and in the same order.
+
+SWISS-NUM is a '^cell' that holds the store's swiss number.  If it is
+empty, mint a new number and keep it there.  MYCAPN looks swiss
+numbers up independently of the netlayer, so all the sturdyrefs share
+the number and differ only in their location.  Reusing it on every
+start keeps earlier sturdyrefs valid as long as the locations stay the
+same.  This is supposed to be called from the vat of MYCAPN."
+  (define number
+    ($ ($ mycapn 'get-registry) 'register store ($ swiss-num)))
+  ($ swiss-num number)
+  (on (all-of* (map (lambda (netlayer) (<- netlayer 'our-location))
+                    netlayers))
+      (lambda (locations)
+        (map (lambda (location) (make-ocapn-sturdyref location number))
+             locations))
+      #:promise? #t))
 
 (define (non-empty-getenv name)
   "Return the value of the environment variable NAME, or #f if it is
@@ -48,25 +67,18 @@ CONCIERGE_STATE_DIRECTORY, XDG_STATE_HOME, or HOME."))))
 
 (define* (main #:optional cli-state-directory
                #:key max-bloblin-files)
-  "Host the secrets store, keeping its state in the directory chosen by
-'state-directory' from CLI-STATE-DIRECTORY.  Keep at most
+  "Host the secrets store on libp2p, keeping its state in the directory
+chosen by 'state-directory' from CLI-STATE-DIRECTORY.  Keep at most
 MAX-BLOBLIN-FILES state files per vat, or all of them if it is #f.
 
 The secrets live in their own vat with sleepy actors, so idle secrets
-stay on disk.  The netlayer, mycapn, and sturdyref actor live in a
-second vat without a sleep strategy: the libp2p netlayer keeps its
-sockets outside its portrait, so waking it up would register it with
-the libp2p daemon again and break connections."
+stay on disk.  The network vat keeps the store's swiss number and the
+libp2p netlayer."
   (define directory (state-directory cli-state-directory))
   (define (store-in name)
     (make-bloblin-store (string-append directory "/" name)
                         #:max-bloblin-files max-bloblin-files))
   (mkdir-p directory)
-  ;; Lets each vat persist and restore its refrs to the other vat.  It
-  ;; is not persisted, and we drop it once both vats are up.
-  (define registry
-    (with-vat (spawn-vat #:name 'persistence-registry)
-      (spawn ^persistence-registry)))
   (define-values (secrets-vat store)
     (spawn-persistent-vat
      secrets-env
@@ -74,24 +86,27 @@ the libp2p daemon again and break connections."
        (spawn ^secrets-store))
      (store-in "secrets")
      #:name 'secrets
-     #:persistence-registry registry
      #:sleep-strategy (sleep:lru)))
-  (define-values (network-vat store-sref)
+  (define-values (network-vat libp2p-netlayer swiss-num)
     (spawn-persistent-vat
-     env
+     (persistence-env-compose common-env libp2p-netlayer-env)
      (lambda ()
-       (define libp2p-netlayer
-         (spawn ^libp2p-netlayer))
-       (define libp2p-mycapn
-         (spawn-mycapn libp2p-netlayer))
-       (spawn ^secrets-store-sref libp2p-mycapn libp2p-netlayer store))
+       (values (spawn ^cell) (spawn ^cell)))
      (store-in "network")
-     #:name 'network
-     #:persistence-registry registry))
-  (set! registry #f)
+     #:name 'network))
 
   (with-vat network-vat
-    (on (<- store-sref)
-        (lambda (sref)
-          (format #t "Connect to: ~a\n" (ocapn-id->string sref)))))
+    ;; The libp2p daemon generates the netlayer's private key and the
+    ;; netlayer has no method to read it back, so keep the netlayer
+    ;; itself to keep its identity.
+    (let* ((netlayers (list (or ($ libp2p-netlayer)
+                                (let ((netlayer (spawn ^libp2p-netlayer)))
+                                  ($ libp2p-netlayer netlayer)
+                                  netlayer))))
+           (mycapn (apply spawn-mycapn netlayers)))
+      (on (register-store mycapn netlayers store swiss-num)
+          (lambda (srefs)
+            (for-each (lambda (sref)
+                        (format #t "Connect to: ~a\n" (ocapn-id->string sref)))
+                      srefs)))))
   (wait (make-condition)))

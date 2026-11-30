@@ -5,13 +5,10 @@
 (define-module (concierge actors)
   #:use-module (config)
   #:use-module (goblins)
-  #:use-module (goblins actor-lib cell)
   #:use-module (goblins actor-lib common)
   #:use-module (goblins actor-lib methods)
-  #:use-module (goblins ocapn ids)
   #:export (secrets-env
-            ^secrets-store
-            ^secrets-store-sref))
+            ^secrets-store))
 
 (define-actor (^secret bcom value)
   "Construct a secret holding VALUE.
@@ -55,39 +52,11 @@ earlier keep working."
            ($ secrets 'remove name)
            #t)))))
 
-(define-actor (^secrets-store-sref bcom mycapn netlayer secrets-store
-                                   #:optional [swiss-num (spawn ^cell)])
-  "Construct an actor that returns a sturdyref to SECRETS-STORE on
-NETLAYER.
-
-MYCAPN is the CapTP manager that NETLAYER is registered with.
-SWISS-NUM is a '^cell' that caches the store's swiss number. It defaults to an
-empty '^cell'.
-
-Calling the actor with no arguments returns a promise for the
-sturdyref.  On the first call, it registers SECRETS-STORE with MYCAPN
-and caches the swiss number it gets.  Later calls rebuild the sturdyref
-from that cached number and NETLAYER's current location, so the
-store keeps the same swiss number across restarts and earlier
-sturdyrefs stay valid as long as NETLAYER's location stays the same."
-  (lambda ()
-    (if ($ swiss-num)
-        (on (<- netlayer 'our-location)
-            (lambda (our-location)
-              (make-ocapn-sturdyref our-location ($ swiss-num)))
-            #:promise? #t)
-        (on (<- mycapn 'register secrets-store ($ netlayer 'netlayer-name))
-            (lambda (sref)
-              ($ swiss-num (ocapn-sturdyref-swiss-num sref))
-              sref)
-            #:promise? #t))))
-
 ;; Persistence environment for concierge's actors.  It includes
-;; common-env (and so cell-env) for the ^ghash and ^cell they spawn.
+;; common-env for the ^ghash they spawn.
 (define secrets-env
   (persistence-env-compose
    (namespace-env (concierge secrets)
                   ^secret
-                  ^secrets-store
-                  ^secrets-store-sref)
+                  ^secrets-store)
    common-env))
