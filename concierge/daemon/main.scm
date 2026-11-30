@@ -9,6 +9,7 @@
   #:use-module (goblins ocapn captp)
   #:use-module (goblins ocapn ids)
   #:use-module (goblins persistence-store bloblin)
+  #:use-module (goblins sleep-strategy lru)
   #:use-module (fibers conditions)
   #:use-module (concierge actors)
   #:use-module (concierge utils)
@@ -66,7 +67,10 @@ MAX-BLOBLIN-FILES state files, or all of them if it is #f."
          (spawn ^secrets-store-sref libp2p-mycapn libp2p-netlayer store))
        (values libp2p-netlayer libp2p-mycapn store-sref))
      (make-bloblin-store directory
-                         #:max-bloblin-files max-bloblin-files)))
+                         #:max-bloblin-files max-bloblin-files)
+     ;; Let idle actors, such as secrets nobody asked for lately, sleep
+     ;; on disk instead of in memory.
+     #:sleep-strategy (sleep:lru)))
 
   (with-vat vat
     (on (<- store-sref)
