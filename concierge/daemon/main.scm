@@ -84,7 +84,8 @@ used in tests to mock an environment."
     ((#f #f #f #f) (raise-exception (state-directory-error)))))
 
 (define* (main #:optional cli-state-directory
-               #:key max-bloblin-files (netlayers '(libp2p)))
+               #:key max-bloblin-files (netlayers '(libp2p))
+               (output-port (current-output-port)))
   "Host the secrets store on NETLAYERS, a non-empty list of names from
 'supported-netlayers', keeping its state in the directory chosen by
 'state-directory' from CLI-STATE-DIRECTORY.  Keep at most
@@ -122,7 +123,9 @@ libp2p netlayer."
     (define mycapn (apply spawn-mycapn hosted-netlayers))
     (on (register-store mycapn hosted-netlayers store swiss-num)
         (lambda (srefs)
-          (for-each (lambda (sref)
-                      (format #t "Connect to: ~a\n" (ocapn-id->string sref)))
-                    srefs))))
+          (for-each
+           (lambda (sref)
+             (format output-port "Connect to: ~a\n" (ocapn-id->string sref)))
+           srefs)
+          (force-output output-port))))
   (wait (make-condition)))
