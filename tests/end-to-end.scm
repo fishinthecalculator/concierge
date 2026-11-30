@@ -9,6 +9,7 @@
   #:use-module (concierge await)
   #:use-module (concierge config)
   #:use-module (concierge main)
+  #:use-module (ice-9 exceptions)
   #:use-module (ice-9 receive)
   #:use-module (srfi srfi-64)
   #:use-module (tests actors)
@@ -91,5 +92,18 @@ what was printed to the output port."
        (parse-options
         (getopt-config-auto '("concierge" "get" "password")
                             %configuration))))))
+
+(define (spawn-netlayer-without-daemon directory)
+  "Spawn a libp2p netlayer whose control socket in DIRECTORY does not
+exist.  Return the exception it raises, or #f."
+  (guard (exception (#t exception))
+    (spawn-libp2p-netlayer client-vat
+                           #:control-path (string-append directory "/control.sock")
+                           #:path (string-append directory "/sockets"))
+    #f))
+
+(test-assert "report an unreachable libp2p daemon"
+  (libp2p-daemon-unreachable-error?
+   (call-with-temporary-directory spawn-netlayer-without-daemon)))
 
 (test-end "end-to-end")

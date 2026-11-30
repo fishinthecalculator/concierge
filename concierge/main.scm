@@ -15,6 +15,9 @@
   #:export (&unknown-subcommand-error
             unknown-subcommand-error?
             unknown-subcommand-error-subcommand
+            &libp2p-daemon-unreachable-error
+            libp2p-daemon-unreachable-error?
+            spawn-libp2p-netlayer
             get-secret
             set-secret
             remove-secret
@@ -31,6 +34,48 @@
    (make-unknown-subcommand-error subcommand)
    (make-exception-with-message "Unknown subcommand")
    (make-exception-with-irritants (list subcommand))))
+
+;; Raised when the client cannot connect to the libp2p daemon's control
+;; socket, for example because the daemon is not running.
+(define-exception-type &libp2p-daemon-unreachable-error &concierge-error
+  make-libp2p-daemon-unreachable-error
+  libp2p-daemon-unreachable-error?)
+
+(define (libp2p-daemon-unreachable-error reason)
+  (make-exception
+   (make-libp2p-daemon-unreachable-error)
+   (make-exception-with-message "Cannot reach the libp2p daemon")
+   (make-exception-with-irritants (list reason))))
+
+(define (connect-error? exception)
+  "Return #t if EXCEPTION was raised by a failed connect(2) call."
+  (and (external-error? exception)
+       (exception-with-origin? exception)
+       (equal? (exception-origin exception) "connect")))
+
+(define (connect-error-reason exception)
+  "Return the system's description of the connect(2) failure in
+EXCEPTION, such as \"No such file or directory\"."
+  (apply format #f
+         (exception-message exception)
+         (exception-irritants exception)))
+
+(define (spawn-libp2p-netlayer vat . args)
+  "Spawn a ^libp2p-netlayer in VAT, passing ARGS to its constructor, and
+return it.  Raise &libp2p-daemon-unreachable-error if the libp2p daemon's
+control socket refuses the connection.
+
+The error is caught inside the vat turn: an exception that escapes the
+turn makes the vat print a backtrace."
+  (match (with-vat vat
+           (guard (exception
+                   ((connect-error? exception)
+                    (libp2p-daemon-unreachable-error
+                     (connect-error-reason exception))))
+             (apply spawn ^libp2p-netlayer args)))
+    ((? libp2p-daemon-unreachable-error? exception)
+     (raise-exception exception))
+    (netlayer netlayer)))
 
 (define* (get-secret vat secrets-store-vow secret-name
                      #:key
@@ -97,11 +142,21 @@ without connecting if no daemon was given."
         2)))
 
 (define (run-subcommand subcommand secrets-store-sref-arg options)
+  "Run SUBCOMMAND against the store at SECRETS-STORE-SREF-ARG and return
+its exit code.  Return 2 if the libp2p daemon cannot be reached."
+  (guard (exception
+          ((libp2p-daemon-unreachable-error? exception)
+           (format (current-error-port) "~a: ~a.\n"
+                   (exception-message exception)
+                   (car (exception-irritants exception)))
+           2))
+    (connect-and-run subcommand secrets-store-sref-arg options)))
+
+(define (connect-and-run subcommand secrets-store-sref-arg options)
   (define vat
     (spawn-vat))
   (define libp2p-netlayer
-    (with-vat vat
-      (spawn ^libp2p-netlayer)))
+    (spawn-libp2p-netlayer vat))
   (define mycapn
     (with-vat vat
       (spawn-mycapn libp2p-netlayer)))
