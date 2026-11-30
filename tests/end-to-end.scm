@@ -7,7 +7,9 @@
   #:use-module (goblins ocapn netlayer fake)
   #:use-module (fibers channels)
   #:use-module (fibers conditions)
+  #:use-module (config)
   #:use-module (concierge actors)
+  #:use-module (concierge config)
   #:use-module (concierge main)
   #:use-module (srfi srfi-64))
 
@@ -102,5 +104,14 @@ what was printed to the output port."
   0
   (remove-secret client-vat (enliven-store) "missing"
                  #:error-port (open-output-string)))
+
+(test-equal "fail without --daemon"
+  '(2 "No daemon given: pass --daemon=<sturdyref>.\n")
+  (let* ((error-port (open-output-string))
+         (code (parameterize ((current-error-port error-port))
+                 (parse-options
+                  (getopt-config-auto '("concierge" "get" "password")
+                                      %configuration)))))
+    (list code (get-output-string error-port))))
 
 (test-end "end-to-end")

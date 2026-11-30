@@ -64,7 +64,17 @@ was a secret named SECRET-NAME, and 2 if the request failed."
                  #:error-port error-port))
 
 (define (main subcommand options)
+  "Run SUBCOMMAND with OPTIONS and return its exit code.  Return 2
+without connecting if no daemon was given."
   (define secrets-store-sref-arg (option-ref options 'daemon))
+  (if secrets-store-sref-arg
+      (run-subcommand subcommand secrets-store-sref-arg options)
+      (begin
+        (format (current-error-port)
+                "No daemon given: pass --daemon=<sturdyref>.\n")
+        2)))
+
+(define (run-subcommand subcommand secrets-store-sref-arg options)
   (define vat
     (spawn-vat))
   (define libp2p-netlayer

@@ -22,7 +22,10 @@
     (list
      (setting
       (name 'daemon)
-      (handler identity) (test string?) (example "ocapn://QmaF3aMLKJwLMNjiiKTiCiSG7zo4QVBYY4QhnuWR3bXvy9.libp2p/s/zu-WX43PsmLLSm4UFC7koQkfo9415nP1wRji6Ot8ukw")
+      (handler identity)
+      ;; guile-config also runs the test on the #f default.
+      (test (lambda (value) (or (not value) (string? value))))
+      (example "ocapn://QmaF3aMLKJwLMNjiiKTiCiSG7zo4QVBYY4QhnuWR3bXvy9.libp2p/s/zu-WX43PsmLLSm4UFC7koQkfo9415nP1wRji6Ot8ukw")
       (default #f)
       (synopsis "The URL for the daemon component.")
       (description "The sturdyref to the daemon actor codified as an OCAPN URL."))))
