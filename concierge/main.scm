@@ -47,7 +47,7 @@ named SECRET-NAME, and 2 if the request failed."
     (lambda (secret-value)
       (if secret-value
           (begin
-            (format output-port "Secret value: ~a\n" secret-value)
+            (format output-port "~a\n" secret-value)
             0)
           (begin
             (format error-port "No secret named ~s.\n" secret-name)
@@ -110,7 +110,9 @@ without connecting if no daemon was given."
       (<- mycapn 'enliven (string->ocapn-id secrets-store-sref-arg))))
   (define secret-name (option-ref options '(secret)))
 
-  (format #t "Connecting to the store on ~a, this can take a while.\n" secrets-store-sref-arg)
+  (format (current-error-port)
+          "Connecting to the store on ~a, this can take a while.\n"
+          secrets-store-sref-arg)
   (match subcommand
     ("get"
      (get-secret vat secrets-store-vow secret-name))

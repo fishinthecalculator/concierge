@@ -51,7 +51,7 @@ what was printed to the output port."
 (test-begin "end-to-end")
 
 (test-equal "get an existing secret over CapTP"
-  '(0 "Secret value: secret\n")
+  '(0 "secret\n")
   (receive (code output) (client-get "password") (list code output)))
 
 (test-equal "get a missing secret over CapTP"
@@ -59,13 +59,13 @@ what was printed to the output port."
   (receive (code output) (client-get "missing") (list code output)))
 
 (test-equal "set a new secret over CapTP"
-  '(0 "Secret value: new-value\n")
+  '(0 "new-value\n")
   (list (set-secret client-vat (enliven-store) "new" "new-value"
                     #:error-port (open-output-string))
         (receive (_ output) (client-get "new") output)))
 
 (test-equal "overwrite a secret over CapTP"
-  '(0 "Secret value: newer-value\n")
+  '(0 "newer-value\n")
   (list (set-secret client-vat (enliven-store) "new" "newer-value"
                     #:error-port (open-output-string))
         (receive (_ output) (client-get "new") output)))
