@@ -42,17 +42,17 @@ print it to PORT.  Block until there is an answer.
 Return an exit code: 0 if the secret was found, 1 if there is no secret
 named SECRET-NAME, and 2 if the request failed."
   (await-request vat
-                 (lambda ()
-                   (<- (<- secrets-store-vow 'get secret-name) 'get))
-                 (lambda (secret-value)
-                   (if secret-value
-                       (begin
-                         (format port "Secret value: ~a\n" secret-value)
-                         0)
-                       (begin
-                         (format error-port "No secret named ~s.\n" secret-name)
-                         1)))
-                 #:error-port error-port))
+    (lambda ()
+      (<- (<- secrets-store-vow 'get secret-name) 'get))
+    (lambda (secret-value)
+      (if secret-value
+          (begin
+            (format port "Secret value: ~a\n" secret-value)
+            0)
+          (begin
+            (format error-port "No secret named ~s.\n" secret-name)
+            1)))
+    #:error-port error-port))
 
 (define* (set-secret vat secrets-store-vow secret-name secret-value
                      #:key (error-port (current-error-port)))
@@ -62,10 +62,10 @@ Block until there is an answer.
 Return an exit code: 0 if the secret was set and 2 if the request
 failed."
   (await-request vat
-                 (lambda ()
-                   (<- secrets-store-vow 'set secret-name secret-value))
-                 (lambda (_) 0)
-                 #:error-port error-port))
+    (lambda ()
+      (<- secrets-store-vow 'set secret-name secret-value))
+    (lambda (_) 0)
+    #:error-port error-port))
 
 (define* (remove-secret vat secrets-store-vow secret-name
                         #:key (error-port (current-error-port)))
@@ -75,15 +75,15 @@ there is an answer.
 Return an exit code: 0 if the secret was removed, 1 if there is no
 secret named SECRET-NAME, and 2 if the request failed."
   (await-request vat
-                 (lambda ()
-                   (<- secrets-store-vow 'remove secret-name))
-                 (lambda (removed?)
-                   (if removed?
-                       0
-                       (begin
-                         (format error-port "No secret named ~s.\n" secret-name)
-                         1)))
-                 #:error-port error-port))
+    (lambda ()
+      (<- secrets-store-vow 'remove secret-name))
+    (lambda (removed?)
+      (if removed?
+          0
+          (begin
+            (format error-port "No secret named ~s.\n" secret-name)
+            1)))
+    #:error-port error-port))
 
 (define (main subcommand options)
   "Run SUBCOMMAND with OPTIONS and return its exit code.  Return 2

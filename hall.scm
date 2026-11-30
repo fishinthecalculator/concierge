@@ -14,6 +14,8 @@
     (("guile-config" (config))
      ("guile-goblins" (goblins))))
   (skip (".envrc"
+         "^\\.dir-locals\\.el$"
+         "^CONTRIBUTING\\.md$"
          ".direnv"
          "NEWS" "AUTHORS" "ChangeLog" "HACKING"
          ".gitignore"

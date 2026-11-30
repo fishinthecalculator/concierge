@@ -52,8 +52,8 @@ sturdyrefs."
             (spawn ^stub-netlayer 'stub-b))))
   (define (register)
     (await-promise vat
-                   (lambda ()
-                     (register-store (apply spawn-mycapn netlayers)
-                                     netlayers store swiss-num))))
+      (lambda ()
+        (register-store (apply spawn-mycapn netlayers)
+                        netlayers store swiss-num))))
   (define first (register))
   (values first (register)))

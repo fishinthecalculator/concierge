@@ -49,6 +49,6 @@ raises an exception, print the problem to ERROR-PORT and return 2."
         2)
     (lambda ()
       (await-promise vat
-                     (lambda ()
-                       (on (make-request) handle-value #:promise? #t))))
+        (lambda ()
+          (on (make-request) handle-value #:promise? #t))))
     #:unwind? #t))

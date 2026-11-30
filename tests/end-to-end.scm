@@ -29,8 +29,8 @@
 
 (define store-sref
   (await-promise daemon-vat
-                 (lambda ()
-                   (<- daemon-mycapn 'register store 'fake))))
+    (lambda ()
+      (<- daemon-mycapn 'register store 'fake))))
 
 (define (enliven-store)
   "Return a vow for the store, enlivened from the client vat."
