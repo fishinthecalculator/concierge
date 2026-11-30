@@ -50,10 +50,33 @@ CONCIERGE_STATE_DIRECTORY, XDG_STATE_HOME, or HOME."))))
                #:key max-bloblin-files)
   "Host the secrets store, keeping its state in the directory chosen by
 'state-directory' from CLI-STATE-DIRECTORY.  Keep at most
-MAX-BLOBLIN-FILES state files, or all of them if it is #f."
+MAX-BLOBLIN-FILES state files per vat, or all of them if it is #f.
+
+The secrets live in their own vat with sleepy actors, so idle secrets
+stay on disk.  The netlayer, mycapn, and sturdyref actor live in a
+second vat without a sleep strategy: the libp2p netlayer keeps its
+sockets outside its portrait, so waking it up would register it with
+the libp2p daemon again and break connections."
   (define directory (state-directory cli-state-directory))
+  (define (store-in name)
+    (make-bloblin-store (string-append directory "/" name)
+                        #:max-bloblin-files max-bloblin-files))
   (mkdir-p directory)
-  (define-values (vat libp2p-netlayer libp2p-mycapn store-sref)
+  ;; Lets each vat persist and restore its refrs to the other vat.  It
+  ;; is not persisted, and we drop it once both vats are up.
+  (define registry
+    (with-vat (spawn-vat #:name 'persistence-registry)
+      (spawn ^persistence-registry)))
+  (define-values (secrets-vat store)
+    (spawn-persistent-vat
+     secrets-env
+     (lambda ()
+       (spawn ^secrets-store))
+     (store-in "secrets")
+     #:name 'secrets
+     #:persistence-registry registry
+     #:sleep-strategy (sleep:lru)))
+  (define-values (network-vat store-sref)
     (spawn-persistent-vat
      env
      (lambda ()
@@ -61,18 +84,13 @@ MAX-BLOBLIN-FILES state files, or all of them if it is #f."
          (spawn ^libp2p-netlayer))
        (define libp2p-mycapn
          (spawn-mycapn libp2p-netlayer))
-       (define store
-         (spawn ^secrets-store))
-       (define store-sref
-         (spawn ^secrets-store-sref libp2p-mycapn libp2p-netlayer store))
-       (values libp2p-netlayer libp2p-mycapn store-sref))
-     (make-bloblin-store directory
-                         #:max-bloblin-files max-bloblin-files)
-     ;; Let idle actors, such as secrets nobody asked for lately, sleep
-     ;; on disk instead of in memory.
-     #:sleep-strategy (sleep:lru)))
+       (spawn ^secrets-store-sref libp2p-mycapn libp2p-netlayer store))
+     (store-in "network")
+     #:name 'network
+     #:persistence-registry registry))
+  (set! registry #f)
 
-  (with-vat vat
+  (with-vat network-vat
     (on (<- store-sref)
         (lambda (sref)
           (format #t "Connect to: ~a\n" (ocapn-id->string sref)))))
