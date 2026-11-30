@@ -81,6 +81,9 @@
                   (scheme-file "concierge")))
                (unknown-type "news.txt")))
             (directory
+              "tests"
+              ((scheme-file "actors") (scheme-file "utils")))
+            (directory
               "build-aux"
               ((scheme-file "test-driver")))
             (autoconf-file "configure")

@@ -3,16 +3,16 @@
 
 (define-module (tests end-to-end)
   #:use-module (goblins)
-  #:use-module (goblins ocapn captp)
   #:use-module (goblins ocapn netlayer fake)
-  #:use-module (fibers channels)
   #:use-module (config)
   #:use-module (concierge actors)
+  #:use-module (concierge await)
   #:use-module (concierge config)
   #:use-module (concierge main)
-  #:use-module (concierge await)
   #:use-module (ice-9 receive)
-  #:use-module (srfi srfi-64))
+  #:use-module (srfi srfi-64)
+  #:use-module (tests actors)
+  #:use-module (tests utils))
 
 ;;; A daemon vat and a client vat talking CapTP over Goblins' fake
 ;;; netlayer, so no libp2p daemon is needed.
@@ -20,20 +20,8 @@
 (define network-vat (spawn-vat #:name 'network))
 (define network (with-vat network-vat (spawn ^fake-network)))
 
-(define (make-node name)
-  "Spawn a vat with a fake netlayer called NAME.  Return the vat and its
-mycapn."
-  (define vat (spawn-vat #:name name))
-  (define new-conn-ch (make-channel))
-  (with-vat network-vat
-    ($ network 'register name new-conn-ch))
-  (define netlayer
-    (with-vat vat
-      (spawn ^fake-netlayer name network new-conn-ch)))
-  (values vat (with-vat vat (spawn-mycapn netlayer))))
-
-(define-values (daemon-vat daemon-mycapn) (make-node "daemon"))
-(define-values (client-vat client-mycapn) (make-node "client"))
+(define-values (daemon-vat daemon-mycapn) (make-node network-vat network "daemon"))
+(define-values (client-vat client-mycapn) (make-node network-vat network "client"))
 
 (define store (with-vat daemon-vat (spawn ^secrets-store)))
 (with-vat daemon-vat
@@ -59,13 +47,6 @@ what was printed to the output port."
                 #:port output
                 #:error-port (open-output-string)))
   (values code (get-output-string output)))
-
-(define (exit-code-and-errors proc)
-  "Call PROC with a string port for errors.  Return a list of the exit
-code it returns and what it printed to the port."
-  (define error-port (open-output-string))
-  (define code (proc error-port))
-  (list code (get-output-string error-port)))
 
 (test-begin "end-to-end")
 

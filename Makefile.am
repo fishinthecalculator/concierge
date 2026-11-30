@@ -66,6 +66,8 @@ EXTRA_DIST = README.org \
              .guix/modules/concierge-container.scm \
              .guix/modules/concierge.scm \
              .guix/news.txt \
+             tests/actors.scm \
+             tests/utils.scm \
              build-aux/test-driver.scm \
              configure.ac \
              Makefile.am \
