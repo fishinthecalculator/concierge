@@ -34,10 +34,10 @@
 
 (define* (get-secret vat secrets-store-vow secret-name
                      #:key
-                     (port (current-output-port))
+                     (output-port (current-output-port))
                      (error-port (current-error-port)))
   "Fetch the value of SECRET-NAME from SECRETS-STORE-VOW, using VAT, and
-print it to PORT.  Block until there is an answer.
+print it to OUTPUT-PORT.  Block until there is an answer.
 
 Return an exit code: 0 if the secret was found, 1 if there is no secret
 named SECRET-NAME, and 2 if the request failed."
@@ -47,7 +47,7 @@ named SECRET-NAME, and 2 if the request failed."
     (lambda (secret-value)
       (if secret-value
           (begin
-            (format port "Secret value: ~a\n" secret-value)
+            (format output-port "Secret value: ~a\n" secret-value)
             0)
           (begin
             (format error-port "No secret named ~s.\n" secret-name)

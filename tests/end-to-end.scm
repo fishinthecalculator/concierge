@@ -44,7 +44,7 @@ what was printed to the output port."
   (define output (open-output-string))
   (define code
     (get-secret client-vat store-vow name
-                #:port output
+                #:output-port output
                 #:error-port (open-output-string)))
   (values code (get-output-string output)))
 
