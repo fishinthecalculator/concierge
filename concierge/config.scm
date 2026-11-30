@@ -22,7 +22,10 @@
     (list
      (setting
       (name 'daemon)
-      (handler identity)
+      ;; An empty --daemon counts as no daemon at all.
+      (handler (match-lambda
+                 ("" #f)
+                 (value value)))
       ;; guile-config also runs the test on the #f default.
       (test (lambda (value) (or (not value) (string? value))))
       (example "ocapn://QmaF3aMLKJwLMNjiiKTiCiSG7zo4QVBYY4QhnuWR3bXvy9.libp2p/s/zu-WX43PsmLLSm4UFC7koQkfo9415nP1wRji6Ot8ukw")

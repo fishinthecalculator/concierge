@@ -93,6 +93,15 @@ what was printed to the output port."
         (getopt-config-auto '("concierge" "get" "password")
                             %configuration))))))
 
+(test-equal "fail with an empty --daemon"
+  '(2 "No daemon given: pass --daemon=<sturdyref>.\n")
+  (exit-code-and-errors
+   (lambda (error-port)
+     (parameterize ((current-error-port error-port))
+       (parse-options
+        (getopt-config-auto '("concierge" "get" "--daemon=" "password")
+                            %configuration))))))
+
 (define (spawn-netlayer-without-daemon directory)
   "Spawn a libp2p netlayer whose control socket in DIRECTORY does not
 exist.  Return the exception it raises, or #f."
