@@ -6,11 +6,11 @@
   #:use-module (goblins ocapn captp)
   #:use-module (goblins ocapn netlayer fake)
   #:use-module (fibers channels)
-  #:use-module (fibers conditions)
   #:use-module (config)
   #:use-module (concierge actors)
   #:use-module (concierge config)
   #:use-module (concierge main)
+  #:use-module (concierge await)
   #:use-module (srfi srfi-64))
 
 ;;; A daemon vat and a client vat talking CapTP over Goblins' fake
@@ -31,19 +31,6 @@ mycapn."
       (spawn ^fake-netlayer name network new-conn-ch)))
   (values vat (with-vat vat (spawn-mycapn netlayer))))
 
-(define (await vat thunk)
-  "Call THUNK in VAT and block until the promise it returns is fulfilled.
-Return its value."
-  (define done (make-condition))
-  (define result #f)
-  (with-vat vat
-    (on (thunk)
-        (lambda (value)
-          (set! result value)
-          (signal-condition! done))))
-  (wait done)
-  result)
-
 (define-values (daemon-vat daemon-mycapn) (make-node "daemon"))
 (define-values (client-vat client-mycapn) (make-node "client"))
 
@@ -52,9 +39,9 @@ Return its value."
   ($ store 'set "password" "secret"))
 
 (define store-sref
-  (await daemon-vat
-         (lambda ()
-           (<- daemon-mycapn 'register store 'fake))))
+  (await-promise daemon-vat
+                 (lambda ()
+                   (<- daemon-mycapn 'register store 'fake))))
 
 (define (enliven-store)
   "Return a vow for the store, enlivened from the client vat."

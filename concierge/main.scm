@@ -8,7 +8,7 @@
   #:use-module (goblins ocapn netlayer libp2p)
   #:use-module (goblins ocapn captp)
   #:use-module (goblins ocapn ids)
-  #:use-module (concierge secrets)
+  #:use-module (concierge await)
   #:use-module (ice-9 match)
   #:export (get-secret
             set-secret

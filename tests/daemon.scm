@@ -11,7 +11,7 @@
   #:use-module (goblins persistence-store memory)
   #:use-module (concierge actors)
   #:use-module (concierge daemon main)
-  #:use-module (fibers conditions)
+  #:use-module (concierge await)
   #:use-module (srfi srfi-11)
   #:use-module (srfi srfi-64))
 
@@ -118,19 +118,6 @@
    ((self-location? loc) (same-peer-location? location loc))
    ((setup _conn-establisher) #t)))
 
-(define (await vat thunk)
-  "Call THUNK in VAT and block until the promise it returns is fulfilled.
-Return its value."
-  (define done (make-condition))
-  (define result #f)
-  (with-vat vat
-    (on (thunk)
-        (lambda (value)
-          (set! result value)
-          (signal-condition! done))))
-  (wait done)
-  result)
-
 (test-equal "one sturdyref per netlayer, sharing a swiss number"
   '((stub-a stub-b) #t #t)
   (let* ((vat (spawn-vat))
@@ -142,10 +129,10 @@ Return its value."
          (register
           ;; Each call uses a new mycapn, like each start of the daemon.
           (lambda ()
-            (await vat
-                   (lambda ()
-                     (register-store (apply spawn-mycapn netlayers)
-                                     netlayers store swiss-num)))))
+            (await-promise vat
+                           (lambda ()
+                             (register-store (apply spawn-mycapn netlayers)
+                                             netlayers store swiss-num)))))
          (first (register))
          (again (register))
          (swiss-nums (map ocapn-sturdyref-swiss-num first)))

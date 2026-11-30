@@ -30,7 +30,7 @@ SOURCES = concierge/daemon/netlayers.scm \
           concierge/daemon/config.scm \
           concierge/main.scm \
           concierge/actors.scm \
-          concierge/secrets.scm \
+          concierge/await.scm \
           concierge/utils.scm \
           concierge/config.scm \
           concierge/hconfig.scm
