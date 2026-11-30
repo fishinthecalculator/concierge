@@ -1,1 +1,1 @@
-(specifications->manifest '("git-cal"))
+(specifications->manifest '("git-cal" "guile-hall" "reuse"))

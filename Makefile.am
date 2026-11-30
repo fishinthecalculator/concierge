@@ -52,11 +52,7 @@ info_TEXINFOS = doc/concierge.texi
 
 EXTRA_DIST = README.org \
              README \
-             HACKING \
              COPYING \
-             NEWS \
-             AUTHORS \
-             ChangeLog \
              hall.scm \
              .guix-channel \
              .guix-authorizations \

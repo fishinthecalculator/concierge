@@ -11,17 +11,31 @@
   (home-page "")
   (license gpl3+)
   (dependencies
-    `(("guile-config" (config) ,guile-config)
-      ("guile-goblins" (goblins) ,guile-goblins)))
+    (("guile-config" (config))
+     ("guile-goblins" (goblins))))
   (skip (".envrc"
          ".direnv"
+         "NEWS" "AUTHORS" "ChangeLog" "HACKING"
          ".gitignore"
          "scripts/concierge$"
          "scripts/concierge-daemon$"
-         ".*\\.go$"))
+         ".*\\.go$"
+         ".*\\.sin$"
+         ".*\\.sed$"
+         ".*\\.log$"
+         ".*\\.trs$"
+         ".*\\.header$"
+         ".*\\.template$"
+         "m4"
+         "scripts/hall_refresh.sh"
+         "scripts/releasectl"
+         "Rules-quot"
+         "po/Makevars"
+         "po/Makefile.in.in"
+         "configure.ac"))
   (features
     ((guix #f)
-     (use-guix-specs-for-dependencies #f)
+     (use-guix-specs-for-dependencies #t)
      (native-language-support #f)
      (licensing #t)))
   (files (libraries
@@ -44,12 +58,8 @@
          (documentation
            ((org-file "README")
             (symlink "README" "README.org")
-            (text-file "HACKING")
             (text-file "COPYING")
-            (directory "doc" ((texi-file "concierge")))
-            (text-file "NEWS")
-            (text-file "AUTHORS")
-            (text-file "ChangeLog")))
+            (directory "doc" ((texi-file "concierge")))))
          (infrastructure
            ((scheme-file "hall")
             (text-file ".guix-channel")
