@@ -84,4 +84,4 @@ guix git authenticate --cache-key=channels/concierge --stats b95d48ace0a9fe4098b
 
 * License
 
-Unless otherwise stated all the files in this repository are to be considered under the GPL 3.0 terms. You are more than welcome to open issues or send patches.
+Unless otherwise stated all the files in this repository are to be considered under the terms of the GNU Affero General Public License, version 3 or later. You are more than welcome to open issues or send patches.

@@ -17,7 +17,7 @@
 
 (define %author "Giacomo Leidi")
 
-(define %license 'gpl3+)
+(define %license 'agpl3+)
 
 (define %copyright '(2024))
 

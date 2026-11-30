@@ -9,7 +9,7 @@
   (synopsis "")
   (description "")
   (home-page "")
-  (license gpl3+)
+  (license agpl3+)
   (dependencies
     (("guile-config" (config))
      ("guile-goblins" (goblins))))

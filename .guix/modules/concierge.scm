@@ -1,4 +1,4 @@
-;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;; SPDX-License-Identifier: AGPL-3.0-or-later
 
 (define-module (concierge)
   #:use-module (gnu packages autotools)
@@ -104,6 +104,6 @@
    (synopsis "")
    (description "")
    (home-page "")
-   (license license:gpl3+)))
+   (license license:agpl3+)))
 
 concierge.git
