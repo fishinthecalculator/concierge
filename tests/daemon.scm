@@ -1,5 +1,5 @@
 ;;; SPDX-License-Identifier: AGPL-3.0-or-later
-;;; Copyright © 2026 Giacomo Leidi <giacomo.leidi@suse.com>
+;;; Copyright © 2026 SUSE LLC
 
 (define-module (tests daemon)
   #:use-module (goblins)
