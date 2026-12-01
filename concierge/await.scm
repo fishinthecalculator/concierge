@@ -5,6 +5,7 @@
   #:use-module (goblins)
   #:use-module ((goblins vat) #:select (syscaller-free-fiber))
   #:use-module (fibers channels)
+  #:use-module (concierge errors)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:export (await-promise
@@ -45,7 +46,8 @@ becomes the result.  When the promise is broken, or HANDLE-VALUE
 raises an exception, print the problem to ERROR-PORT and return 2."
   (with-exception-handler
       (lambda (exception)
-        (format error-port "Request failed: ~a\n" exception)
+        (format error-port "Request failed: ~a\n"
+                (describe-exception exception))
         2)
     (lambda ()
       (await-promise vat

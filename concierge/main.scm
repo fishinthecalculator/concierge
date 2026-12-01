@@ -7,6 +7,7 @@
   #:use-module (goblins)
   #:use-module (goblins ocapn netlayer libp2p)
   #:use-module (goblins ocapn captp)
+  #:use-module ((goblins ocapn captp-types) #:select (captp-session-severed?))
   #:use-module (goblins ocapn ids)
   #:use-module (concierge errors)
   #:use-module (concierge await)
@@ -17,6 +18,8 @@
             unknown-subcommand-error-subcommand
             &libp2p-daemon-unreachable-error
             libp2p-daemon-unreachable-error?
+            &store-connection-severed-error
+            store-connection-severed-error?
             spawn-libp2p-netlayer
             get-secret
             set-secret
@@ -46,6 +49,20 @@
    (make-libp2p-daemon-unreachable-error)
    (make-exception-with-message "Cannot reach the libp2p daemon")
    (make-exception-with-irritants (list reason))))
+
+;; Raised when the CapTP session to the store severs before a request
+;; gets its answer.
+(define-exception-type &store-connection-severed-error &concierge-error
+  make-store-connection-severed-error
+  store-connection-severed-error?)
+
+(define* (store-connection-severed-error #:optional reason)
+  "Return a &store-connection-severed-error.  REASON, if given, is the
+reason CapTP gave for the severance."
+  (make-exception
+   (make-store-connection-severed-error)
+   (make-exception-with-message "Connection to the store was severed")
+   (make-exception-with-irritants (if reason (list reason) '()))))
 
 (define (connect-error? exception)
   "Return #t if EXCEPTION was raised by a failed connect(2) call."
@@ -77,6 +94,35 @@ turn makes the vat print a backtrace."
      (raise-exception exception))
     (netlayer netlayer)))
 
+(define (unless-severed secrets-store-vow make-request)
+  "Call MAKE-REQUEST, a thunk returning a promise for a request to
+SECRETS-STORE-VOW, and return a promise that settles like it.  If the
+CapTP session to the store severs first, break the returned promise
+with &store-connection-severed-error instead.  This is supposed to be
+called inside a vat."
+  (define-values (answer-vow answer-resolver)
+    (spawn-promise-and-resolver))
+  (on secrets-store-vow
+      (lambda (secrets-store)
+        (on-sever secrets-store
+                  (lambda (_shutdown-type reason)
+                    (<-np answer-resolver 'break
+                          (store-connection-severed-error reason))))))
+  ;; A message sent to a remote object after the severance breaks with a
+  ;; bare '<captp-session-severed>', which has no reason.  When
+  ;; 'on-sever' fires first, the resolver ignores this second
+  ;; resolution, so the reason is kept.
+  (on (make-request)
+      (lambda (value)
+        (<-np answer-resolver 'fulfill value))
+      #:catch
+      (lambda (exception)
+        (<-np answer-resolver 'break
+              (if (captp-session-severed? exception)
+                  (store-connection-severed-error)
+                  exception))))
+  answer-vow)
+
 (define* (get-secret vat secrets-store-vow secret-name
                      #:key
                      (output-port (current-output-port))
@@ -88,7 +134,9 @@ Return an exit code: 0 if the secret was found, 1 if there is no secret
 named SECRET-NAME, and 2 if the request failed."
   (await-request vat
     (lambda ()
-      (<- (<- secrets-store-vow 'get secret-name) 'get))
+      (unless-severed secrets-store-vow
+        (lambda ()
+          (<- (<- secrets-store-vow 'get secret-name) 'get))))
     (lambda (secret-value)
       (if secret-value
           (begin
@@ -108,7 +156,9 @@ Return an exit code: 0 if the secret was set and 2 if the request
 failed."
   (await-request vat
     (lambda ()
-      (<- secrets-store-vow 'set secret-name secret-value))
+      (unless-severed secrets-store-vow
+        (lambda ()
+          (<- secrets-store-vow 'set secret-name secret-value))))
     (lambda (_) 0)
     #:error-port error-port))
 
@@ -121,7 +171,9 @@ Return an exit code: 0 if the secret was removed, 1 if there is no
 secret named SECRET-NAME, and 2 if the request failed."
   (await-request vat
     (lambda ()
-      (<- secrets-store-vow 'remove secret-name))
+      (unless-severed secrets-store-vow
+        (lambda ()
+          (<- secrets-store-vow 'remove secret-name))))
     (lambda (removed?)
       (if removed?
           0

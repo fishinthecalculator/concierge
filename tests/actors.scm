@@ -29,7 +29,8 @@
 
 (define (make-node network-vat network name)
   "Spawn a vat with a fake netlayer called NAME on NETWORK, a
-'^fake-network' living in NETWORK-VAT.  Return the vat and its mycapn."
+'^fake-network' living in NETWORK-VAT.  Return the vat, its mycapn, and
+the netlayer."
   (define vat (spawn-vat #:name name))
   (define new-conn-ch (make-channel))
   (with-vat network-vat
@@ -37,7 +38,7 @@
   (define netlayer
     (with-vat vat
       (spawn ^fake-netlayer name network new-conn-ch)))
-  (values vat (with-vat vat (spawn-mycapn netlayer))))
+  (values vat (with-vat vat (spawn-mycapn netlayer)) netlayer))
 
 (define (register-twice)
   "Register a store twice with two stub netlayers, using a new mycapn

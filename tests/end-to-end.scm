@@ -21,8 +21,10 @@
 (define network-vat (spawn-vat #:name 'network))
 (define network (with-vat network-vat (spawn ^fake-network)))
 
-(define-values (daemon-vat daemon-mycapn) (make-node network-vat network "daemon"))
-(define-values (client-vat client-mycapn) (make-node network-vat network "client"))
+(define-values (daemon-vat daemon-mycapn daemon-netlayer)
+  (make-node network-vat network "daemon"))
+(define-values (client-vat client-mycapn client-netlayer)
+  (make-node network-vat network "client"))
 
 (define store (with-vat daemon-vat (spawn ^secrets-store)))
 (with-vat daemon-vat

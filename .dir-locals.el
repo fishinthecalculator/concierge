@@ -5,4 +5,5 @@
 
 ((scheme-mode
   . ((eval . (put 'await-promise 'scheme-indent-function 1))
-     (eval . (put 'await-request 'scheme-indent-function 1)))))
+     (eval . (put 'await-request 'scheme-indent-function 1))
+     (eval . (put 'unless-severed 'scheme-indent-function 1)))))
