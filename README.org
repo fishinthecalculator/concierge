@@ -11,7 +11,7 @@ To configure Guix for using this repository as a channel, you need to create a ~
 #+BEGIN_SRC scheme
 (cons* (channel
         (name 'concierge)
-        (url "https://codeberg.org/fishinthecalculator/concierge.git")
+        (url "https://github.com/fishinthecalculator/concierge.git")
         (branch "main")
         ;; Enable signature verification:
         (introduction
@@ -27,7 +27,7 @@ Otherwise, if you already have a ~.config/guix/channels.scm~ you can simply prep
 #+BEGIN_SRC scheme
 (cons* (channel
         (name 'concierge)
-        (url "https://codeberg.org/fishinthecalculator/concierge.git")
+        (url "https://github.com/fishinthecalculator/concierge.git")
         (branch "main")
         ;; Enable signature verification:
         (introduction
