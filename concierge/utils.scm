@@ -5,6 +5,7 @@
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (concierge errors)
+  #:use-module ((srfi srfi-1) #:select (every))
   #:export (&state-directory-error
             state-directory-error?
             mkdir-p
@@ -74,8 +75,27 @@ EXCEPTION, such as \"No such file or directory\"."
          (exception-message exception)
          (exception-irritants exception)))
 
+;; Return #t if CHAR may appear in a secret name segment.
+(define (secret-name-char? char)
+  ;; Letters (L*), combining marks (M*), and numbers (N*) of any script,
+  ;; so names can be written in Arabic, Chinese, Devanagari, Georgian,
+  ;; Japanese, Russian, and so on.
+  (or (memv (char-general-category char)
+            '(Lu Ll Lt Lm Lo Mn Mc Me Nd Nl No))
+      (memv char '(#\. #\_ #\- #\x200c #\x200d))))
+
 (define (valid-secret-name? name)
-  "Return #t if NAME can name a secret: a string without newlines, so
-that 'list' can print one name per line."
+  "Return #t if NAME can name a secret: a string in Unicode normalization
+form C (NFC) made of one or more segments separated by slashes, where
+each segment is made of letters, combining marks, and digits of any
+script, '.', '_', and '-', and is neither '.' nor '..'.  Such a name is
+safe as a file path, like 'wireguard/peer1' or 'ვაშლი/მსხალი' (Georgian for
+apple/pear), and has
+no whitespace, so that 'list' can print one name per line.  Requiring
+NFC means that two names that look the same are the same string."
+  (define (valid-segment? segment)
+    (and (not (member segment '("" "." "..")))
+         (string-every secret-name-char? segment)))
   (and (string? name)
-       (not (string-index name #\newline))))
+       (string=? name (string-normalize-nfc name))
+       (every valid-segment? (string-split name #\/))))

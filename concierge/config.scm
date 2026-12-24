@@ -51,20 +51,26 @@
       (arguments
        (list
         (argument
-         (name 'secret) (test string?) (handler identity)
+         (name 'secret) (test string?) (handler string-normalize-nfc)
          (example "keycloak"))))
       (synopsis "Configuration for the get sub-command."))
      (configuration
       (name 'set)
       (wanted '((keywords . (store timeout))))
+      (keywords
+       (list
+        (setting
+         (name 'file)
+         (test (lambda (value) (or (not value) (string? value))))
+         (example "/path/to/keycloak-secret")
+         (default #f)
+         (synopsis "Read the value from FILE instead of stdin.")
+         (description "The file holding the value of the secret.  Its bytes are stored exactly, including any trailing newline.  Without this option, the value is read from stdin."))))
       (arguments
        (list
         (argument
-         (name 'secret) (test valid-secret-name?) (handler identity)
-         (example "keycloak"))
-        (argument
-         (name 'value) (test string?) (handler identity)
-         (example "keycloak-secret"))))
+         (name 'secret) (test valid-secret-name?) (handler string-normalize-nfc)
+         (example "keycloak"))))
       (synopsis "Configuration for the set sub-command."))
      (configuration
       (name 'remove)
@@ -72,7 +78,7 @@
       (arguments
        (list
         (argument
-         (name 'secret) (test string?) (handler identity)
+         (name 'secret) (test string?) (handler string-normalize-nfc)
          (example "keycloak"))))
       (synopsis "Configuration for the remove sub-command."))
      (configuration

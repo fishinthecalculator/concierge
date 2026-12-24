@@ -18,12 +18,14 @@
   #:use-module (concierge main errors)
   #:use-module (concierge netlayer iroh)
   #:use-module (concierge unix-domain-socket)
+  #:use-module (ice-9 binary-ports)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
   #:export (%default-timeout
             spawn-iroh-netlayer
             spawn-unix-domain-socket-netlayer
+            read-secret-value
             get-secret
             set-secret
             remove-secret
@@ -114,8 +116,9 @@ within TIMEOUT seconds, counted from this call, break it with
                      (error-port (current-error-port))
                      (timeout %default-timeout))
   "Fetch the sealed value of SECRET-NAME from SECRETS-STORE-VOW, using
-VAT, open it with the crypto unsealer UNSEAL, and print it to
-OUTPUT-PORT.  Block until the store answers, for at most TIMEOUT
+VAT, open it with the crypto unsealer UNSEAL, and write its exact bytes
+to OUTPUT-PORT, followed by a newline only if OUTPUT-PORT is a
+terminal.  Block until the store answers, for at most TIMEOUT
 seconds.
 
 Return an exit code: 0 if the secret was found, 1 if there is no secret
@@ -131,7 +134,11 @@ cannot open the value."
       (if sealed-value
           (on (<- unseal sealed-value)
               (lambda (secret-value)
-                (format output-port "~a\n" secret-value)
+                (put-bytevector output-port secret-value)
+                ;; A newline keeps the shell prompt off the value, but
+                ;; a file or a pipe gets the exact bytes.
+                (when (isatty? output-port)
+                  (newline output-port))
                 0)
               #:promise? #t)
           (begin
@@ -143,8 +150,8 @@ cannot open the value."
                      #:key
                      (error-port (current-error-port))
                      (timeout %default-timeout))
-  "Seal SECRET-VALUE with the crypto sealer SEAL and store it under
-SECRET-NAME in SECRETS-STORE-VOW, using VAT, so the store only gets
+  "Seal SECRET-VALUE, a bytevector, with the crypto sealer SEAL and store
+it under SECRET-NAME in SECRETS-STORE-VOW, using VAT, so the store only gets
 ciphertext.  Block until there is an answer, for at most TIMEOUT
 seconds.
 
@@ -163,6 +170,28 @@ failed or timed out."
         #:timeout timeout))
     (lambda (_) 0)
     #:error-port error-port))
+
+(define* (read-secret-value #:optional file
+                            #:key (input-port (current-input-port)))
+  "Return the value of a secret, as a bytevector holding the exact bytes
+of FILE or, when FILE is #f, of everything left in INPUT-PORT.  Raise
+&secret-file-error if FILE cannot be read."
+  (define (read-all port)
+    (match (get-bytevector-all port)
+      ((? eof-object?) #vu8())
+      (bytes bytes)))
+  ;; Opening and reading fail with different messages, but both carry
+  ;; the errno.
+  (define (system-error-reason exception)
+    (match (exception-args exception)
+      ((_subr _message _arguments (errno)) (strerror errno))))
+  (if file
+      (guard (exception
+              ((eq? (exception-kind exception) 'system-error)
+               (raise-exception
+                (secret-file-error file (system-error-reason exception)))))
+        (call-with-input-file file read-all #:binary #t))
+      (read-all input-port)))
 
 (define* (remove-secret vat secrets-store-vow secret-name
                         #:key
@@ -272,7 +301,7 @@ intro server or a broken CONFIG-FILE, prevents connecting."
      (receive (_vat seal _unseal _sealed?)
          (identity)
        (set-secret vat secrets-store-vow seal secret-name
-                   (option-ref options '(value))
+                   (read-secret-value (option-ref options 'file))
                    #:timeout timeout)))
     ("remove"
      (remove-secret vat secrets-store-vow secret-name

@@ -23,21 +23,28 @@
   (lambda (name)
     (assoc-ref bindings name)))
 
+;; Return TEXT's UTF-8 bytes as a string of one character per byte, to
+;; search bytes decoded as Latin-1.
+(define (text->latin-1 text)
+  (bytevector->string (string->bytevector text "UTF-8") "ISO-8859-1"))
+
 (define (contains-text? bytevector text)
-  "Return #t if the ASCII string TEXT occurs anywhere in BYTEVECTOR."
+  "Return #t if the UTF-8 encoding of the string TEXT occurs anywhere in
+BYTEVECTOR."
   ;; Latin-1 maps every byte to one character, so any bytes decode.
-  (and (string-contains (bytevector->string bytevector "ISO-8859-1") text)
+  (and (string-contains (bytevector->string bytevector "ISO-8859-1")
+                        (text->latin-1 text))
        #t))
 
 (define (directory-contains-text? directory text)
-  "Return #t if the ASCII string TEXT occurs in a file directly inside
-DIRECTORY."
+  "Return #t if the UTF-8 encoding of the string TEXT occurs in a file
+directly inside DIRECTORY."
   (define (file-contains-text? name)
     (string-contains
      (call-with-input-file (string-append directory "/" name)
        get-string-all
        #:encoding "ISO-8859-1")
-     text))
+     (text->latin-1 text)))
   (and (any file-contains-text?
             (scandir directory
                      (lambda (name)

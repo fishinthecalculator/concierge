@@ -10,6 +10,7 @@
   #:use-module (concierge unix-domain-socket)
   #:use-module (concierge utils)
   #:use-module (ice-9 receive)
+  #:use-module ((srfi srfi-1) #:select (every filter))
   #:use-module (srfi srfi-64)
   #:use-module (tests actors)
   #:use-module (tests utils))
@@ -93,6 +94,57 @@
 (test-equal "without a directory, the intro socket is in the state directory"
   "/xdg/concierge/intro.sock"
   (intro-socket-file #:getenv (environment '(("XDG_STATE_HOME" . "/xdg")))))
+
+(test-assert "path-like secret names are valid"
+  (every valid-secret-name?
+         '("keycloak" "wireguard/peer1" "a.b_c-D9" "..a" "a..b" "a/.b/c")))
+
+(test-assert "names in any script are valid"
+  (every valid-secret-name?
+         '("تفاح"                       ; Arabic, apple (tuffah)
+           "苹果"                       ; Chinese, apple (pingguo)
+           "マンゴー"                   ; Japanese, mango (mangoo), ends with the
+                                        ; Lm prolonged sound mark
+           "ვაშლი/მსხალი"               ; Georgian, apple/pear (vashli/mskhali)
+           "яблоко"                     ; Russian, apple (yabloko)
+           "केला"                       ; Hindi, banana (kela), with combining
+                                        ; vowel signs
+           "תפוח"                       ; Hebrew, apple (tapuach)
+           "توت\u200cفرنگی"             ; Persian, strawberry (tut-farangi),
+                                        ; with a ZWNJ
+           "١٢٣"                        ; Arabic-Indic digits 1 2 3
+           "p\u00eache"                 ; French, peach, precomposed ê (NFC)
+           "Яблоко/苹果-バナナ_ვაშლი.تفاح")))  ; apple, apple, banana, apple, apple
+
+(test-equal "names that are not safe paths are invalid"
+  '()
+  (filter valid-secret-name?
+          (list "" "/" "/a" "a/" "a//b" "." ".." "a/./b" "a/../b" "../a"
+                "a b" "a\nb" "a\\b" "a:b" 'a #f)))
+
+(test-equal "names that are not NFC, or have spaces, symbols, or format characters, are invalid"
+  '()
+  (filter valid-secret-name?
+          (list "pe\u0302che"         ; French peach, decomposed ê (NFD)
+                "\u3075\u3099\u3069\u3046" ; Japanese grape (budou), decomposed (NFD)
+                "a\u202eb"            ; right-to-left override
+                "a\u200bb"            ; zero width space
+                "a\u00a0b"            ; no-break space
+                "苹果\u3000香蕉"       ; Chinese apple, ideographic space, banana
+                "苹果？"               ; Chinese apple, fullwidth question mark
+                "груша€")))           ; Russian pear (grusha), currency sign
+
+(test-equal "a secret with a non-Latin name survives a restart"
+  '("secret" ("ვაშლი/მსხალი"))
+  (call-with-temporary-directory
+   (lambda (directory)
+     (receive (vat store) (spawn-store-vat directory)
+       (with-vat vat
+         ($ store 'set "ვაშლი/მსხალი" "secret")))
+     (receive (vat store) (spawn-store-vat directory)
+       (with-vat vat
+         (list ($ ($ store 'get "ვაშლი/მსხალი") 'get)
+               ($ store 'list)))))))
 
 (test-equal "a secret survives a restart"
   "secret"

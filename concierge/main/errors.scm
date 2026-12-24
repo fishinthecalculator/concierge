@@ -18,7 +18,11 @@
             &store-timeout-error
             store-timeout-error?
             store-timeout-error-seconds
-            store-timeout-error))
+            store-timeout-error
+            &secret-file-error
+            secret-file-error?
+            secret-file-error-file
+            secret-file-error))
 
 ;;; Exception types raised by the client in (concierge main).
 
@@ -76,3 +80,17 @@ SECONDS."
    (make-exception-with-message "Timed out waiting for the store")
    (make-exception-with-irritants
     (list (format #f "~a seconds" seconds)))))
+
+;; Raised when the client cannot read a secret's value from a file.
+(define-exception-type &secret-file-error &concierge-error
+  make-secret-file-error
+  secret-file-error?
+  (file secret-file-error-file))
+
+(define (secret-file-error file reason)
+  "Return a &secret-file-error for FILE, which could not be read because
+of REASON, a string such as \"No such file or directory\"."
+  (make-exception
+   (make-secret-file-error file)
+   (make-exception-with-message "Cannot read the secret value")
+   (make-exception-with-irritants (list file reason))))

@@ -52,8 +52,8 @@ survives a restart.  It defaults to an empty '^ghash'.
 Methods:
 'get name': Return the secret actor for NAME, or #f if there is none.
 'set name value': Set the value of NAME to VALUE, spawning a new secret
-if NAME does not exist yet.  Raise &invalid-secret-name-error if NAME
-contains a newline.
+if NAME does not exist yet.  Raise &invalid-secret-name-error if
+'valid-secret-name?' rejects NAME.
 'remove name': Forget the secret for NAME.  Return #t if there was a
 secret named NAME and #f otherwise.  References to the secret handed out
 earlier keep working.
