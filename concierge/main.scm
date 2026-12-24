@@ -37,6 +37,8 @@
             set-secret
             remove-secret
             list-secrets
+            grant-secret
+            drop-grant
             resolve-recipients
             print-identity
             main))
@@ -160,7 +162,7 @@ to OUTPUT-PORT, followed by a newline only if OUTPUT-PORT is a
 terminal.  Block until the store answers, for at most TIMEOUT
 seconds.
 
-Return an exit code: 0 if the secret was found, 1 if there is no secret
+Return an exit code: 0 if the secret was found, 3 if there is no secret
 named SECRET-NAME, and 2 if the request failed or timed out, or UNSEAL
 cannot open the value or it is not in the format 'set-secret'
 writes."
@@ -179,7 +181,7 @@ writes."
               #:promise? #t)
           (begin
             (format error-port "No secret named ~s.\n" secret-name)
-            1)))
+            3)))
     #:error-port error-port))
 
 ;; Return the system's description of the failure in EXCEPTION, a
@@ -250,6 +252,7 @@ format 'set-secret' writes, or OUTPUT-FILE cannot be written."
                      secret-value
                      #:key
                      (recipients '())
+                     (exact? #f)
                      (error-port (current-error-port))
                      (timeout %default-timeout))
   "Store SECRET-VALUE, a bytevector, under SECRET-NAME in
@@ -259,9 +262,12 @@ Block until there is an answer, for at most TIMEOUT seconds.
 
 The value is sealed for the identity, for every recipient of the
 current value, and for RECIPIENTS, a list of public keys: setting a
-secret never drops a recipient.  The current value is read and replaced
-with a compare-and-set, so a concurrent writer cannot make this drop
-one either.
+secret never drops a recipient.  If EXACT? is true, it is sealed only
+for the identity and RECIPIENTS, which drops every other recipient of
+the current value; the identity is always kept, so it cannot lock
+itself out.  Either way, the current value is read and replaced with a
+compare-and-set, so a concurrent writer cannot change its recipients
+unnoticed.
 
 Return an exit code: 0 if the secret was set and 2 if the request
 failed or timed out, UNSEAL cannot open the current value, or the
@@ -276,7 +282,9 @@ secret changed meanwhile."
         (lambda (own-recipients)
           (define all-recipients
             (delete-duplicates
-             (append own-recipients old-recipients recipients)))
+             (append own-recipients
+                     (if exact? '() old-recipients)
+                     recipients)))
           (define sealer (spawn-crypto-sealer all-recipients))
           ;; Send the sealed bytevector itself: a promise for it would
           ;; reach the store as a reference into this client.
@@ -331,7 +339,7 @@ of FILE or, when FILE is #f, of everything left in INPUT-PORT.  Raise
   "Remove SECRET-NAME from SECRETS-STORE-VOW, using VAT.  Block until
 there is an answer, for at most TIMEOUT seconds.
 
-Return an exit code: 0 if the secret was removed, 1 if there is no
+Return an exit code: 0 if the secret was removed, 3 if there is no
 secret named SECRET-NAME, and 2 if the request failed or timed
 out."
   (await-request vat
@@ -345,7 +353,64 @@ out."
           0
           (begin
             (format error-port "No secret named ~s.\n" secret-name)
-            1)))
+            3)))
+    #:error-port error-port))
+
+(define* (grant-secret vat secrets-store-vow secret-name label
+                       #:key
+                       (output-port (current-output-port))
+                       (error-port (current-error-port))
+                       (timeout %default-timeout))
+  "Ask SECRETS-STORE-VOW, using VAT, for the read-only grant for
+SECRET-NAME scoped to LABEL, creating it the first time, and print its
+sturdyrefs, one per netlayer, to OUTPUT-PORT, one per line.  Asking
+again for the same name and label prints the same sturdyrefs.  Block
+until there is an answer, for at most TIMEOUT seconds.
+
+Return an exit code: 0 if the sturdyrefs were printed, 3 if there is no
+secret named SECRET-NAME, and 2 if the request failed or timed out, for
+example because the store rejected LABEL."
+  (await-request vat
+    (lambda ()
+      (unless-severed secrets-store-vow
+        (lambda ()
+          (<- secrets-store-vow 'grant secret-name label))
+        #:timeout timeout))
+    (lambda (sturdyrefs)
+      (match sturdyrefs
+        (#f
+         (format error-port "No secret named ~s.\n" secret-name)
+         3)
+        (_
+         (for-each (lambda (sturdyref)
+                     (format output-port "~a\n" sturdyref))
+                   sturdyrefs)
+         0)))
+    #:error-port error-port))
+
+(define* (drop-grant vat secrets-store-vow secret-name label
+                     #:key
+                     (error-port (current-error-port))
+                     (timeout %default-timeout))
+  "Drop the grant for SECRET-NAME scoped to LABEL from SECRETS-STORE-VOW,
+using VAT.  Its sturdyrefs keep working until the store restarts.  Block
+until there is an answer, for at most TIMEOUT seconds.
+
+Return an exit code: 0 if the grant was dropped, 3 if there was no such
+grant, and 2 if the request failed or timed out."
+  (await-request vat
+    (lambda ()
+      (unless-severed secrets-store-vow
+        (lambda ()
+          (<- secrets-store-vow 'drop-grant secret-name label))
+        #:timeout timeout))
+    (lambda (dropped?)
+      (if dropped?
+          0
+          (begin
+            (format error-port "No grant labeled ~s for the secret ~s.\n"
+                    label secret-name)
+            3)))
     #:error-port error-port))
 
 (define* (list-secrets vat secrets-store-vow
@@ -558,11 +623,20 @@ its exit code."
        (set-secret vat secrets-store-vow seal unseal secret-name
                    (read-secret-value (option-ref options 'file))
                    #:recipients recipients
+                   #:exact? (option-ref options 'exact)
                    #:timeout timeout)))
     ("remove"
      (remove-secret vat secrets-store-vow secret-name
                     #:timeout timeout))
     ("list"
      (list-secrets vat secrets-store-vow #:timeout timeout))
+    ("grant"
+     (grant-secret vat secrets-store-vow secret-name
+                   (option-ref options '(label))
+                   #:timeout timeout))
+    ("drop-grant"
+     (drop-grant vat secrets-store-vow secret-name
+                 (option-ref options '(label))
+                 #:timeout timeout))
     (_
      (raise-exception (unknown-subcommand-error subcommand)))))

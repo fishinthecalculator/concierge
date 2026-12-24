@@ -4,6 +4,7 @@
 (define-module (tests end-to-end)
   #:use-module (goblins)
   #:use-module (goblins actor-lib methods)
+  #:use-module (goblins ocapn ids)
   #:use-module (goblins ocapn netlayer fake)
   #:use-module (config)
   #:use-module (concierge actors)
@@ -13,6 +14,7 @@
   #:use-module (concierge errors)
   #:use-module (concierge main)
   #:use-module (concierge main errors)
+  #:use-module ((concierge store main) #:select (^store-front))
   #:use-module (ice-9 binary-ports)
   #:use-module (ice-9 exceptions)
   #:use-module ((ice-9 ftw) #:select (scandir))
@@ -79,12 +81,13 @@ Return the exit code and the bytes written to the output port."
   (values code (get-bytes)))
 
 (define* (client-set name value #:key (seal seal) (unseal unseal)
-                     (recipients '()))
+                     (recipients '()) (exact? #f))
   "Run set-secret from the client vat to store VALUE, a bytevector, under
-NAME, with the identity SEAL and UNSEAL, also sealing for RECIPIENTS.
-Return the exit code."
+NAME, with the identity SEAL and UNSEAL, also sealing for RECIPIENTS,
+and only for them if EXACT? is true.  Return the exit code."
   (set-secret client-vat (enliven-store) seal unseal name value
               #:recipients recipients
+              #:exact? exact?
               #:error-port (open-output-string)))
 
 (client-set "password" (string->utf8 "secret"))
@@ -119,7 +122,7 @@ the exit code and what was printed to the error port."
   (receive (code output) (client-get "password") (list code output)))
 
 (test-equal "get a missing secret over CapTP"
-  '(1 #vu8())
+  '(3 #vu8())
   (receive (code output) (client-get "missing") (list code output)))
 
 (test-equal "set a new secret over CapTP"
@@ -162,13 +165,13 @@ unsealer, or was changed.\n")
   (other-identity-get "password"))
 
 (test-equal "remove a secret over CapTP"
-  '(0 1)
+  '(0 3)
   (list (remove-secret client-vat (enliven-store) "new"
                        #:error-port (open-output-string))
         (receive (code _) (client-get "new") code)))
 
 (test-equal "remove a missing secret over CapTP"
-  '(1 "No secret named \"missing\".\n")
+  '(3 "No secret named \"missing\".\n")
   (exit-code-and-errors
    (lambda (error-port)
      (remove-secret client-vat (enliven-store) "missing"
@@ -257,6 +260,65 @@ HAYSTACK."
                     #:seal other-seal #:unseal other-unseal)
         (client-set "theirs" (string->utf8 "mine"))
         (receive (_ output) (client-get "theirs" other-unseal) output)))
+
+(define-values (third-seal third-unseal _third-sealed?)
+  (with-vat client-vat (spawn-crypto-sealer-triplet)))
+
+(define (get-code name unseal)
+  "Return the exit code of get-secret for NAME with UNSEAL."
+  (receive (code _output) (client-get name unseal)
+    code))
+
+(define (set-exact-and-get)
+  "Seal a secret for two other identities, set it again with EXACT? and
+only one of them.  Return the exit code of the second set and of a get
+by this identity and each of the other two."
+  (client-set "exact" (string->utf8 "old")
+              #:recipients (list (public-key other-seal)
+                                 (public-key third-seal)))
+  (list (client-set "exact" (string->utf8 "new")
+                    #:recipients (list (public-key other-seal))
+                    #:exact? #t)
+        (get-code "exact" unseal)
+        (get-code "exact" other-unseal)
+        (get-code "exact" third-unseal)))
+
+(test-equal "set --exact drops the recipients not given, but keeps its own"
+  '(0 0 0 2)
+  (set-exact-and-get))
+
+(test-equal "set --exact with no recipients keeps only its own"
+  '(0 0 2)
+  (list (client-set "exact" (string->utf8 "newer") #:exact? #t)
+        (get-code "exact" unseal)
+        (get-code "exact" other-unseal)))
+
+(test-equal "set --exact fails on a secret this identity cannot open"
+  (list 2 (string->utf8 "theirs"))
+  (list (client-set "theirs" (string->utf8 "mine") #:exact? #t)
+        (receive (_ output) (client-get "theirs" other-unseal) output)))
+
+(define (pipe-get-to-set name recipient)
+  "Get NAME and set it again with its bytes, also sealing for RECIPIENT,
+as 'concierge get | concierge set --recipient' does.  Return the exit
+code of the set."
+  (receive (_code value) (client-get name)
+    (client-set name value #:recipients (list recipient))))
+
+(define (add-recipient-by-pipe)
+  "Set a secret for this identity only, then add a recipient by piping
+get to set.  Return the exit codes of the first set, of a get by the
+recipient before the pipe, of the pipe's set, and of a get by the
+recipient after it, and the bytes that get wrote."
+  (define set-code (client-set "piped" (string->utf8 "piped")))
+  (define code-before (get-code "piped" third-unseal))
+  (define pipe-code (pipe-get-to-set "piped" (public-key third-seal)))
+  (receive (code-after output) (client-get "piped" third-unseal)
+    (list set-code code-before pipe-code code-after output)))
+
+(test-equal "piping get to set adds a recipient and keeps the value"
+  (list 0 2 0 0 (string->utf8 "piped"))
+  (add-recipient-by-pipe))
 
 (test-equal "get refuses a value that is not an envelope"
   '(2 "Request failed: The secret's value is not in the format this \
@@ -373,6 +435,12 @@ line."
   (option-ref (parse-set-arguments "--recipient=cpk:a" "--recipient=cpk:b"
                                    "a")
               'recipient))
+
+(test-equal "set takes --exact, off by default"
+  '(#t #f)
+  (map (lambda (arguments)
+         (option-ref (apply parse-set-arguments arguments) 'exact))
+       '(("--exact" "password") ("password"))))
 
 (test-equal "set has no extra recipients by default"
   '()
@@ -619,5 +687,101 @@ exit code and what was printed to stderr."
   (option-ref (getopt-config-auto '("concierge" "fetch" "--mode=0440")
                                   %configuration)
               'mode))
+
+;;; The grant and drop-grant subcommands, through a '^store-front' as the
+;;; daemon serves it: its 'grant' returns sturdyref strings.
+
+(define front-sref
+  (await-promise store-vat
+    (lambda ()
+      (<- store-mycapn 'register
+          (spawn ^store-front store store-mycapn (list store-netlayer))
+          'fake))))
+
+(define (enliven-front)
+  "Return a vow for the store front, enlivened from the client vat."
+  (with-vat client-vat
+    (<- client-mycapn 'enliven front-sref)))
+
+(define (client-grant name label)
+  "Run grant-secret for NAME and LABEL from the client vat.  Return the
+exit code, what was printed to the output port, and what was printed to
+the error port."
+  (define output (open-output-string))
+  (define error-port (open-output-string))
+  (define code
+    (grant-secret client-vat (enliven-front) name label
+                  #:output-port output
+                  #:error-port error-port))
+  (list code (get-output-string output) (get-output-string error-port)))
+
+(define (client-drop-grant name label)
+  "Run drop-grant for NAME and LABEL from the client vat.  Return the
+exit code and what was printed to the error port."
+  (exit-code-and-errors
+   (lambda (error-port)
+     (drop-grant client-vat (enliven-front) name label
+                 #:error-port error-port))))
+
+(define (printed-sturdyrefs output)
+  "Return the lines of OUTPUT, the output of grant-secret."
+  (string-split (string-trim-right output #\newline) #\newline))
+
+(define (grant-and-fetch name label)
+  "Grant LABEL access to NAME through the front and fetch the secret
+through the one sturdyref printed.  Return grant-secret's exit code,
+the number of sturdyrefs it printed, and the exit code and bytes of the
+fetch."
+  (match (client-grant name label)
+    ((code output _errors)
+     (match (printed-sturdyrefs output)
+       ((sref)
+        (match (client-fetch (string->ocapn-id sref))
+          ((fetch-code bytes _) (list code 1 fetch-code bytes))))
+       (srefs (list code (length srefs)))))))
+
+(test-equal "grant prints one sturdyref per netlayer, usable by fetch"
+  (list 0 1 0 (string->utf8 "secret"))
+  (grant-and-fetch "password" "db1-myapp"))
+
+(test-equal "granting again prints the same sturdyrefs"
+  (client-grant "password" "db2-myapp")
+  (client-grant "password" "db2-myapp"))
+
+(test-equal "a non-Latin label works"
+  (list 0 1 0 (string->utf8 "secret"))
+  ;; Japanese, apple (ringo).
+  (grant-and-fetch "password" "りんご"))
+
+(test-equal "grant fails for a missing secret"
+  '(3 "" "No secret named \"missing\".\n")
+  (client-grant "missing" "db1-myapp"))
+
+(test-equal "grant fails when the store rejects the label"
+  2
+  (car (client-grant "password" "")))
+
+(test-equal "drop-grant reports whether the grant existed"
+  (list '(0 "")
+        ;; Georgian, apple (vashli).
+        '(3 "No grant labeled \"ვაშლი\" for the secret \"password\".\n"))
+  (begin
+    (client-grant "password" "ვაშლი")
+    (list (client-drop-grant "password" "ვაშლი")
+          (client-drop-grant "password" "ვაშლი"))))
+
+(test-equal "grant and drop-grant parse a secret and a label in NFC"
+  ;; French, peach (pêche): e followed by a combining circumflex
+  ;; (U+0302) becomes the precomposed ê.
+  (make-list 2 '("password" "pêche"))
+  (map (lambda (subcommand)
+         (define options
+           (parse-arguments subcommand "password" "pe\u0302che"))
+         (list (option-ref options '(secret)) (option-ref options '(label))))
+       '("grant" "drop-grant")))
+
+(test-equal "grant rejects an empty label"
+  '(quit (1))
+  (parse-arguments "grant" "password" ""))
 
 (test-end "end-to-end")

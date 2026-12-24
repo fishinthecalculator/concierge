@@ -19,6 +19,7 @@
   (configuration
    (name 'concierge)
    (synopsis "The root configuration for concierge.")
+   (description "Every subcommand exits with 0 on success, 1 for an invalid command line, 2 if it fails, and 3 if the secret or grant it was given does not exist.")
    (keywords
     (list
      (setting
@@ -66,8 +67,10 @@
        (list
         (argument
          (name 'secret) (test string?) (handler string-normalize-nfc)
+         (synopsis "The name of the secret.")
          (example "keycloak"))))
-      (synopsis "Configuration for the get sub-command."))
+      (synopsis "Print the value of a secret.")
+      (description "Usage: concierge get --store=STORE SECRET.  Write the exact bytes of SECRET's value to stdout, followed by a newline only on a terminal.  Exit codes: 0 on success, 1 for an invalid command line, 2 if the request fails or this identity cannot open the value, and 3 if there is no secret named SECRET."))
      (configuration
       (name 'set)
       (wanted '((keywords . (store timeout identity-directory ssh-host-key))))
@@ -91,13 +94,21 @@
          (example "cpk:pCc1mZueU-xqLYbEpgum7EgSpU3o-VIsHkqEt4-BHTY")
          (default '())
          (synopsis "Also seal the value for RECIPIENT.  Repeat it to add several.")
-         (description "A public key, as printed by 'concierge identity', or an alias from the recipients file, ~/.config/concierge/recipients.scm.  The value is always sealed for this identity and for every recipient of the current value too, so recipients are only ever added."))))
+         (description "A public key, as printed by 'concierge identity', or an alias from the recipients file, ~/.config/concierge/recipients.scm.  The value is always sealed for this identity too and, without --exact, for every recipient of the current value, so recipients are only added."))
+        (switch
+         (name 'exact)
+         (test boolean?)
+         (default #f)
+         (synopsis "Seal only for this identity and the --recipient values.")
+         (description "Drop every recipient of the current value that is not given with --recipient.  This identity is always kept, so it cannot lock itself out."))))
       (arguments
        (list
         (argument
          (name 'secret) (test valid-secret-name?) (handler string-normalize-nfc)
+         (synopsis "The name of the secret.")
          (example "keycloak"))))
-      (synopsis "Configuration for the set sub-command."))
+      (synopsis "Seal a value and store it as a secret.")
+      (description "Usage: concierge set --store=STORE [--file=FILE] [--recipient=RECIPIENT]... [--exact] SECRET.  Read the value from stdin, or from FILE, seal it for this identity, for the recipients of the current value (unless --exact is given), and for every RECIPIENT, and store it as SECRET.  To change the recipients without retyping the value, pipe it from get: concierge get --store=STORE SECRET | concierge set --store=STORE --recipient=RECIPIENT SECRET.  A value written by someone else between the two requests is then lost.  Exit codes: 0 on success, 1 for an invalid command line, and 2 if the request fails or this identity cannot open the current value."))
      (configuration
       (name 'remove)
       (wanted '((keywords . (store timeout))))
@@ -105,8 +116,41 @@
        (list
         (argument
          (name 'secret) (test string?) (handler string-normalize-nfc)
+         (synopsis "The name of the secret.")
          (example "keycloak"))))
-      (synopsis "Configuration for the remove sub-command."))
+      (synopsis "Remove a secret and its grants.")
+      (description "Usage: concierge remove --store=STORE SECRET.  Exit codes: 0 on success, 1 for an invalid command line, 2 if the request fails, and 3 if there is no secret named SECRET."))
+     (configuration
+      (name 'grant)
+      (wanted '((keywords . (store timeout))))
+      (arguments
+       (list
+        (argument
+         (name 'secret) (test string?) (handler string-normalize-nfc)
+         (synopsis "First argument: the name of the secret.")
+         (example "db/password"))
+        (argument
+         (name 'label) (test valid-grant-label?)
+         (handler string-normalize-nfc)
+         (synopsis "Second argument: the label of the grant.")
+         (example "db1-myapp"))))
+      (synopsis "Print the sturdyrefs of a read-only grant for a secret.")
+      (description "Usage: concierge grant --store=STORE SECRET LABEL.  Print the sturdyrefs of LABEL's read-only grant for SECRET, one per line and one per netlayer of the store, creating the grant the first time.  Asking again prints the same sturdyrefs.  Exit codes: 0 on success, 1 for an invalid command line, 2 if the request fails, and 3 if there is no secret named SECRET."))
+     (configuration
+      (name 'drop-grant)
+      (wanted '((keywords . (store timeout))))
+      (arguments
+       (list
+        (argument
+         (name 'secret) (test string?) (handler string-normalize-nfc)
+         (synopsis "First argument: the name of the secret.")
+         (example "db/password"))
+        (argument
+         (name 'label) (test string?) (handler string-normalize-nfc)
+         (synopsis "Second argument: the label of the grant.")
+         (example "db1-myapp"))))
+      (synopsis "Drop a read-only grant for a secret.")
+      (description "Usage: concierge drop-grant --store=STORE SECRET LABEL.  Drop LABEL's grant for SECRET.  Its sturdyrefs keep working until the store restarts.  Exit codes: 0 on success, 1 for an invalid command line, 2 if the request fails, and 3 if SECRET has no grant labeled LABEL."))
      (configuration
       (name 'fetch)
       (wanted '((keywords . (timeout identity-directory ssh-host-key))))
@@ -165,15 +209,18 @@
          (default #f)
          (synopsis "Give the --output file the octal permissions MODE.")
          (description "The permissions of the file given with --output, in octal, from 0 to 777.  The default is 600."))))
-      (synopsis "Fetch a secret through a read-only grant."))
+      (synopsis "Fetch a secret through a read-only grant.")
+      (description "Usage: concierge fetch --grant=GRANT [--output=FILE [--owner=USER] [--group=GROUP] [--mode=MODE]].  Exit codes: 0 on success, 1 for an invalid command line, and 2 if fetching, opening, or writing the value fails."))
      (configuration
       (name 'identity)
       (wanted '((keywords . (identity-directory ssh-host-key))))
-      (synopsis "Print this identity's public key, to use with --recipient."))
+      (synopsis "Print this identity's public key, to use with --recipient.")
+      (description "Usage: concierge identity.  Exit codes: 0 on success, 1 for an invalid command line, and 2 if the identity cannot be loaded."))
      (configuration
       (name 'list)
       (wanted '((keywords . (store timeout))))
-      (synopsis "Configuration for the list sub-command."))))
+      (synopsis "Print the names of all secrets, one per line.")
+      (description "Usage: concierge list --store=STORE.  Exit codes: 0 on success, even if there are no secrets, 1 for an invalid command line, and 2 if the request fails."))))
    (parser sexp-parser)
    (copyright %copyright)
    (version %version)
