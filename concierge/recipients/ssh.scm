@@ -9,7 +9,8 @@
                           import-raw-ecc-private-key
                           import-raw-ecc-public-key
                           private-key-derive-secret))
-  #:use-module (concierge crypto hpke)
+  #:use-module ((concierge sealing-scheme hpke)
+                #:select (%x25519-key-length))
   #:use-module (concierge errors)
   #:use-module ((concierge utils) #:select (call-with-system-error))
   #:use-module (ice-9 exceptions)

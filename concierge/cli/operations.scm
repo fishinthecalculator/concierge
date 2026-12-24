@@ -7,6 +7,7 @@
   #:use-module (concierge await)
   #:use-module (concierge client)
   #:use-module (concierge crypto-sealers)
+  #:use-module ((concierge identity) #:select (%sealing-scheme))
   #:use-module (concierge cli errors)
   #:use-module ((concierge utils)
                 #:select (call-with-atomic-output-file call-with-system-error
@@ -163,7 +164,8 @@ secret changed meanwhile."
              (append own-recipients
                      (if exact? '() old-recipients)
                      recipients)))
-          (define sealer (spawn-crypto-sealer all-recipients))
+          (define sealer
+            (spawn-crypto-sealer %sealing-scheme all-recipients))
           ;; Send the sealed bytevector itself: a promise for it would
           ;; reach the store as a reference into this client.
           (on (<- secrets-store-vow 'compare-and-set secret-name

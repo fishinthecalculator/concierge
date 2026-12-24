@@ -8,12 +8,14 @@
   #:use-module (concierge errors)
   #:use-module ((concierge recipients) #:select (recipient->string))
   #:use-module (concierge recipients ssh)
+  #:use-module (concierge sealing-scheme hpke)
   #:use-module (concierge utils)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
   #:use-module (srfi srfi-9)
-  #:export (&identity-directory-error
+  #:export (%sealing-scheme
+            &identity-directory-error
             identity-directory-error?
             &conflicting-identity-options-error
             conflicting-identity-options-error?
@@ -37,6 +39,11 @@
 ;;; An identity can also be derived from an ed25519 SSH key, such as a
 ;;; host's SSH host key.  Then nothing is persisted: the key pair is
 ;;; derived again on each run.
+
+;; Every secret is sealed under this scheme.  To move to another one, add
+;; it to 'crypto-sealers-env' next to this one, then seal every value
+;; again (see 'sealed-scheme-name').
+(define %sealing-scheme hpke-x25519-scheme)
 
 ;; Raised when no directory for the identity can be found.
 (define-concierge-error (identity-directory-error)
@@ -74,8 +81,9 @@ an identity: the vat and the seal, unseal, and check capabilities of its
 crypto sealer triplet."
   (mkdir-p directory)
   (receive (vat seal unseal sealed?)
-      (spawn-persistent-vat crypto-sealers-env
-                            spawn-crypto-sealer-triplet
+      (spawn-persistent-vat (crypto-sealers-env (list %sealing-scheme))
+                            (lambda ()
+                              (spawn-crypto-sealer-triplet %sealing-scheme))
                             (make-bloblin-store directory))
     (make-identity vat seal unseal sealed?)))
 
@@ -92,7 +100,7 @@ used."
   (define vat (spawn-vat #:name 'identity))
   (receive (seal unseal sealed?)
       (with-vat vat
-        (spawn-crypto-sealer-triplet #:keys keys))
+        (spawn-crypto-sealer-triplet %sealing-scheme #:keys keys))
     (make-identity vat seal unseal sealed?)))
 
 (define* (load-identity #:key directory ssh-key-file)

@@ -14,6 +14,7 @@
   #:use-module (concierge client)
   #:use-module (concierge client errors)
   #:use-module (concierge crypto-sealers)
+  #:use-module ((concierge identity) #:select (%sealing-scheme))
   #:use-module (concierge errors)
   #:use-module (concierge store main)
   #:use-module (ice-9 exceptions)
@@ -34,10 +35,10 @@
 (define identity-vat (spawn-vat #:name 'identity))
 
 (define-values (seal unseal _sealed?)
-  (with-vat identity-vat (spawn-crypto-sealer-triplet)))
+  (with-vat identity-vat (spawn-crypto-sealer-triplet %sealing-scheme)))
 
 (define-values (_other-seal other-unseal _other-sealed?)
-  (with-vat identity-vat (spawn-crypto-sealer-triplet)))
+  (with-vat identity-vat (spawn-crypto-sealer-triplet %sealing-scheme)))
 
 (define (sealed text)
   "Return TEXT sealed for this identity, as the concierge command line

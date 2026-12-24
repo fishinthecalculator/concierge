@@ -11,6 +11,7 @@
   #:use-module (concierge await)
   #:use-module (concierge config)
   #:use-module (concierge crypto-sealers)
+  #:use-module ((concierge identity) #:select (%sealing-scheme))
   #:use-module (concierge errors)
   #:use-module (concierge main)
   #:use-module (concierge cli exec)
@@ -40,7 +41,7 @@
   (make-node network-vat network "client"))
 
 (define-values (seal unseal sealed?)
-  (with-vat client-vat (spawn-crypto-sealer-triplet)))
+  (with-vat client-vat (spawn-crypto-sealer-triplet %sealing-scheme)))
 
 (define store (with-vat store-vat (spawn ^secrets-store)))
 
@@ -110,7 +111,7 @@ the exit code of the set and the bytes the get wrote."
   "Run get-secret for NAME with an unsealer of another identity.  Return
 the exit code and what was printed to the error port."
   (define-values (_seal other-unseal _sealed?)
-    (with-vat client-vat (spawn-crypto-sealer-triplet)))
+    (with-vat client-vat (spawn-crypto-sealer-triplet %sealing-scheme)))
   (exit-code-and-errors
    (lambda (error-port)
      (get-secret client-vat (enliven-store) other-unseal name
@@ -220,7 +221,7 @@ error port."
 ;;; Recipients.
 
 (define-values (other-seal other-unseal _other-sealed?)
-  (with-vat client-vat (spawn-crypto-sealer-triplet)))
+  (with-vat client-vat (spawn-crypto-sealer-triplet %sealing-scheme)))
 
 (define (public-key seal)
   "Return the public key the identity of SEAL seals for."
@@ -264,7 +265,7 @@ HAYSTACK."
         (receive (_ output) (client-get "theirs" other-unseal) output)))
 
 (define-values (third-seal third-unseal _third-sealed?)
-  (with-vat client-vat (spawn-crypto-sealer-triplet)))
+  (with-vat client-vat (spawn-crypto-sealer-triplet %sealing-scheme)))
 
 (define (get-code name unseal)
   "Return the exit code of get-secret for NAME with UNSEAL."
@@ -629,7 +630,7 @@ directory."
 (define (other-unsealer)
   "Return the unsealer of a new identity."
   (receive (_seal other-unseal _sealed?)
-      (with-vat client-vat (spawn-crypto-sealer-triplet))
+      (with-vat client-vat (spawn-crypto-sealer-triplet %sealing-scheme))
     other-unseal))
 
 (test-equal "a fetch that cannot open the value leaves the file alone"

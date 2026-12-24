@@ -104,9 +104,10 @@
 the @command{concierge} client gets, sets, lists, and removes them remotely
 over OCapN.")
    (home-page "https://codeberg.org/fishinthecalculator/concierge")
-   ;; The crypto sealers (concierge/crypto-sealers.scm and
-   ;; concierge/crypto/hpke.scm) are Apache-2.0, like Goblins, so that
-   ;; they can move upstream into Goblins.  Everything else is AGPL.
+   ;; The crypto sealers (concierge/crypto-sealers.scm,
+   ;; concierge/crypto/hpke.scm, concierge/sealing-scheme.scm, and
+   ;; concierge/sealing-scheme/hpke.scm) are Apache-2.0, like Goblins, so
+   ;; that they can move upstream into Goblins.  Everything else is AGPL.
    (license (list license:agpl3+ license:asl2.0))))
 
 concierge.git

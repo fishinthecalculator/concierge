@@ -37,8 +37,10 @@ SOURCES = concierge/store/main.scm \
           concierge/client/errors.scm \
           concierge/netlayer/iroh.scm \
           concierge/crypto/hpke.scm \
+          concierge/sealing-scheme/hpke.scm \
           concierge/recipients/ssh.scm \
           concierge/crypto-sealers.scm \
+          concierge/sealing-scheme.scm \
           concierge/recipients.scm \
           concierge/identity.scm \
           concierge/errors.scm \
