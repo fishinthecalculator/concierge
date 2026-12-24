@@ -18,4 +18,11 @@ git checkout -- guix.scm
 # Fix configure.ac: hall defaults to gnu but we are foreign
 sed -E -i 's/^(AM_INIT_AUTOMAKE\(\[.*) gnu (.*\]\))$/\1 foreign \2/' configure.ac
 
+# Hall knows no rule to install the manual as HTML.
+cat >> Makefile.am <<'MAKEFILE'
+
+# 'make install' only installs the manual as Info: install it as HTML too.
+install-data-local: install-html
+MAKEFILE
+
 exit 0

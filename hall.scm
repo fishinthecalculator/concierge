@@ -104,7 +104,9 @@
               ((directory
                  "modules"
                  ((scheme-file "concierge-container")
+                  (scheme-file "concierge-services")
                   (scheme-file "concierge")))
+               (scheme-file "system-test")
                (unknown-type "news.txt")))
             (directory
               "tests"

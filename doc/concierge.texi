@@ -10,7 +10,8 @@
 @include version.texi
 
 @copying
-Copyright @copyright{} 2024 Giacomo Leidi
+Copyright @copyright{} 2024 Giacomo Leidi@*
+Copyright @copyright{} 2026 SUSE LLC
 
 Permission is granted to copy, distribute and/or modify this document
 under the terms of the GNU Free Documentation License, Version 1.3 or
@@ -47,14 +48,121 @@ This document describes Concierge version @value{VERSION}.
 
 @menu
 * Introduction::                Why Concierge?
+* Security Considerations::     What Concierge protects.
+* Running the Tests::           Unit tests and Guix system tests.
 @end menu
 
 @c *********************************************************************
 @node Introduction
 @chapter Introduction
 
-INTRODUCTION HERE
+Concierge is a secrets store built on Spritely Goblins.  The
+@command{concierge-store} daemon keeps secrets in persistent actors, and the
+@command{concierge} client gets, sets, and grants them remotely over OCapN,
+on the iroh or the unix-domain-socket netlayer.
 
-This documentation is a stub.
+The client seals every value before sending it, so the daemon only ever
+holds ciphertext.  Each value is sealed for a list of @dfn{recipients}.
+Only their private keys can open it.
+
+@c *********************************************************************
+@node Security Considerations
+@chapter Security Considerations
+
+@table @asis
+@item Grant sturdyrefs are public.
+A grant is a read-only capability for one secret, and holding it only
+gives ciphertext.  So grant sturdyrefs may appear in a Guix configuration
+and in @file{/gnu/store}.  Whoever reads them can still fetch the
+ciphertext and learn its size and when it changes.  Secret names are not
+encrypted either.
+
+@item The admin sturdyref is not.
+Anyone holding the store's sturdyref can list, overwrite, and remove every
+secret, and create grants, although they can only open the values sealed
+for them.
+
+@item @command{concierge exec} exposes values to the process tree.
+The values are only in memory, but the owner of the service's process and
+root can read them in @file{/proc/@var{pid}/environ}, and the service's
+child processes inherit them.  A value with a NUL byte or invalid UTF-8
+can't be put in the environment.
+
+@item Secret files are plaintext.
+A file written by @command{concierge fetch --output} holds the value.  Keep
+it in memory, on a tmpfs mounted with @code{noswap} such as
+@code{%concierge-secrets-file-system}: a plain tmpfs can be swapped out.
+
+@item Identities are the keys to everything.
+Private keys are stored unencrypted, like SSH keys without a passphrase.
+Losing an identity means losing access to every secret sealed only for it:
+there is no backup command yet.  Losing a service's identity means
+enrolling it again.
+
+@item Dropped grants work until the store restarts.
+@command{concierge drop-grant} forgets a grant, but its sturdyrefs keep
+working until the daemon restarts.  Dropping a grant, or a recipient,
+can't take back what was already read: to cut someone off, rotate the
+secret and seal it without them (@command{concierge set --exact}).
+
+@item Senders are not authenticated.
+Values are sealed with HPKE in base mode, which doesn't authenticate the
+sender.  A grantee colluding with the store, or anyone holding the admin
+sturdyref, could write an envelope that lists an extra recipient, and the
+admin's next @command{concierge set} would keep it.  Fixing this needs
+sender authentication, with HPKE's Auth mode or Ed25519 signatures.
+
+@item The unix-domain-socket netlayer is not encrypted.
+CapTP runs in plaintext over the socket, between processes of one machine.
+The values themselves stay sealed.  The iroh netlayer encrypts the
+transport.
+@end table
+
+@c *********************************************************************
+@node Running the Tests
+@chapter Running the Tests
+
+Concierge has two kinds of tests: unit tests, which run in one process
+without any network, and a Guix system test, which runs the Guix services
+in a virtual machine.
+
+@section Unit Tests
+
+The unit tests are SRFI-64 test files in the @file{tests} directory.  Run
+them from a checkout, in the development environment:
+
+@example
+guix shell -D -f guix.scm -m manifest.scm
+autoreconf -vif
+./configure
+make check
+@end example
+
+With direnv, entering the checkout sets up the right environment.  To run
+only some test files, list them in @env{TESTS}:
+
+@example
+make check TESTS=tests/recipients.scm
+@end example
+
+Each test file writes its results to a log file next to it, such as
+@file{tests/recipients.log}.
+
+Building the package with @command{guix build -f guix.scm} also runs the
+unit tests, in an isolated build environment.
+
+@section Guix System Test
+
+The file @file{.guix/system-test.scm} tests Concierge in a virtual machine.
+It is not part of @command{make check}. Run it from the checkout with:
+
+@example
+guix build -L .guix/modules -f .guix/system-test.scm
+@end example
+
+It needs KVM to run in reasonable time, and builds the concierge package
+first.  The package is built from the files Git tracks, with their changes:
+add a new file to Git before running the test.  On success, the command
+prints a store directory whose @file{concierge.log} holds the results.
 
 @bye

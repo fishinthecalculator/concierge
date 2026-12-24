@@ -84,7 +84,9 @@ EXTRA_DIST = README.org \
              manifest.scm \
              guix.scm \
              .guix/modules/concierge-container.scm \
+             .guix/modules/concierge-services.scm \
              .guix/modules/concierge.scm \
+             .guix/system-test.scm \
              .guix/news.txt \
              tests/actors.scm \
              tests/utils.scm \
@@ -107,3 +109,6 @@ CLEANFILES =					\
   $(BUILT_SOURCES)				\
   $(GOBJECTS)					\
   $(TESTS:tests/%.scm=%.log)
+
+# 'make install' only installs the manual as Info: install it as HTML too.
+install-data-local: install-html
