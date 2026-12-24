@@ -11,6 +11,10 @@
             &libp2p-daemon-unreachable-error
             libp2p-daemon-unreachable-error?
             libp2p-daemon-unreachable-error
+            &unsupported-transport-error
+            unsupported-transport-error?
+            unsupported-transport-error-transport
+            unsupported-transport-error
             &store-connection-severed-error
             store-connection-severed-error?
             store-connection-severed-error
@@ -44,6 +48,19 @@
    (make-libp2p-daemon-unreachable-error)
    (make-exception-with-message "Cannot reach the libp2p daemon")
    (make-exception-with-irritants (list reason))))
+
+;; Raised when the store's sturdyref uses a transport the client has no
+;; netlayer for.
+(define-exception-type &unsupported-transport-error &concierge-error
+  make-unsupported-transport-error
+  unsupported-transport-error?
+  (transport unsupported-transport-error-transport))
+
+(define (unsupported-transport-error transport)
+  (make-exception
+   (make-unsupported-transport-error transport)
+   (make-exception-with-message "Unsupported transport")
+   (make-exception-with-irritants (list transport))))
 
 ;; Raised when the CapTP session to the store severs before a request
 ;; gets its answer.

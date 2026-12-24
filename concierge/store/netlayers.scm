@@ -6,7 +6,10 @@
   #:use-module (goblins actor-lib cell)
   #:use-module (goblins actor-lib common)
   #:use-module (goblins ocapn netlayer libp2p)
+  #:use-module (goblins ocapn netlayer unix-domain-socket)
+  #:use-module (goblins utils crypto)
   #:use-module (ice-9 exceptions)
+  #:use-module (ice-9 match)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-9)
   #:use-module (concierge errors)
@@ -15,6 +18,7 @@
             unsupported-netlayer-error-name
             supported-netlayers
             netlayers-env
+            identity-key
             netlayer-for))
 
 ;; Raised when asked for a netlayer the daemon does not support.
@@ -30,7 +34,8 @@
    (make-exception-with-irritants (list name))))
 
 ;; A netlayer the daemon can host the store on.  ENV is its persistence
-;; env and SPAWN a thunk that spawns it.
+;; env and SPAWN a procedure that spawns it, given the '^ghash' of
+;; identities.
 (define-record-type <netlayer-type>
   (netlayer-type name env spawn)
   netlayer-type?
@@ -40,7 +45,14 @@
 
 (define %netlayer-types
   (list (netlayer-type 'libp2p libp2p-netlayer-env
-                       (lambda () (spawn ^libp2p-netlayer)))))
+                       (lambda (_identities)
+                         (spawn ^libp2p-netlayer)))
+        (netlayer-type 'unix-domain-socket unix-domain-socket-netlayer-env
+                       (lambda (identities)
+                         (spawn ^unix-domain-socket-netlayer
+                                #:designator-key
+                                (identity-key identities
+                                              'unix-domain-socket))))))
 
 (define supported-netlayers
   (map netlayer-type-name %netlayer-types))
@@ -53,27 +65,33 @@
       (raise-exception (unsupported-netlayer-error name))))
 
 ;; Persistence env of every netlayer, plus common-env for the '^cell'
-;; that keeps the libp2p netlayer.  It includes every netlayer, so restoring
-;; works whichever netlayers are requested.
+;; that keeps the libp2p netlayer and the '^ghash' of identities.  It includes
+;; every netlayer, so restoring works whichever netlayers are requested.
 (define netlayers-env
   (apply persistence-env-compose
          common-env
          (map netlayer-type-env %netlayer-types)))
 
-(define (netlayer-for name libp2p-netlayer)
-  "Return the netlayer called NAME.  Call it from the network vat.
+(define (identity-key identities name)
+  "Return the private key called NAME in IDENTITIES, a '^ghash' from
+names to private key data.  If there is none yet, create it.
+Call this procedure from the vat of IDENTITIES."
+  (define (generate)
+    (define key (generate-key-pair))
+    ($ identities 'set name (private-key->data key))
+    key)
+  (match ($ identities 'ref name)
+    (#f (generate))
+    (data (data->private-key data))))
+
+(define (netlayer-for name libp2p-netlayer identities)
+  "Return the netlayer called NAME.  Call this procedure from the network vat.
 
 Netlayers are spawned afresh on each start, so the daemon only uses the
-netlayers it is asked for.  libp2p is the exception:
-the libp2p daemon generates its private key and the netlayer has no
-method to read it back, so we cannot rebuild it with the same identity.
-Instead, reuse it from LIBP2P-NETLAYER, a '^cell', or spawn it and keep
-it there.  Once used, it is restored on
-every start, even when it is not requested, though it only serves CapTP when
-it is."
+netlayers it is asked for.  Their keys live in IDENTITIES, a '^ghash'."
   (define type (netlayer-type-ref name))
   (define (spawn-netlayer)
-    ((netlayer-type-spawn type)))
+    ((netlayer-type-spawn type) identities))
   (if (eq? name 'libp2p)
       (or ($ libp2p-netlayer)
           (let ((netlayer (spawn-netlayer)))

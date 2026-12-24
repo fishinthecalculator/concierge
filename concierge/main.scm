@@ -7,15 +7,20 @@
   #:use-module (goblins)
   #:use-module ((goblins actor-lib timers) #:select ((timeout . timeout-vow)))
   #:use-module (goblins ocapn netlayer libp2p)
+  #:use-module (goblins ocapn netlayer unix-domain-socket)
   #:use-module (goblins ocapn captp)
   #:use-module ((goblins ocapn captp-types) #:select (captp-session-severed?))
   #:use-module (goblins ocapn ids)
   #:use-module (concierge await)
+  #:use-module (concierge errors)
   #:use-module (concierge main errors)
+  #:use-module (concierge unix-domain-socket)
+  #:use-module (concierge utils)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:export (%default-timeout
             spawn-libp2p-netlayer
+            spawn-unix-domain-socket-netlayer
             get-secret
             set-secret
             remove-secret
@@ -25,19 +30,6 @@
 ;; How many seconds the client waits, by default, for the connection to
 ;; the store and the answer to its request, together.
 (define %default-timeout 60)
-
-(define (connect-error? exception)
-  "Return #t if EXCEPTION was raised by a failed connect(2) call."
-  (and (external-error? exception)
-       (exception-with-origin? exception)
-       (equal? (exception-origin exception) "connect")))
-
-(define (connect-error-reason exception)
-  "Return the system's description of the connect(2) failure in
-EXCEPTION, such as \"No such file or directory\"."
-  (apply format #f
-         (exception-message exception)
-         (exception-irritants exception)))
 
 (define (spawn-libp2p-netlayer vat . args)
   "Spawn a ^libp2p-netlayer in VAT, passing ARGS to its constructor, and
@@ -55,6 +47,31 @@ turn makes the vat print a backtrace."
     ((? libp2p-daemon-unreachable-error? exception)
      (raise-exception exception))
     (netlayer netlayer)))
+
+(define (spawn-unix-domain-socket-netlayer vat intro-socket)
+  "Spawn a ^unix-domain-socket-netlayer in VAT, connected to the intro
+server listening on the file INTRO-SOCKET, and return it.  Raise
+&intro-server-unreachable-error if the connection fails.
+
+The netlayer gets a new identity on each run.  It must not be
+persisted: an intro server cannot register the same peer twice."
+  (define sock (connect-intro-server intro-socket))
+  (with-vat vat
+    (define netlayer (spawn ^unix-domain-socket-netlayer))
+    ($ netlayer 'add-server sock)
+    netlayer))
+
+(define (spawn-netlayer-for vat sturdyref)
+  "Spawn, in VAT, a netlayer that can reach STURDYREF, and return it.
+Raise &unsupported-transport-error if the client has no netlayer for
+its transport."
+  (match (ocapn-peer-transport (ocapn-sturdyref-peer sturdyref))
+    ('libp2p
+     (spawn-libp2p-netlayer vat))
+    ('unix-domain-socket
+     (spawn-unix-domain-socket-netlayer vat (intro-socket-file)))
+    (transport
+     (raise-exception (unsupported-transport-error transport)))))
 
 (define* (unless-severed secrets-store-vow make-request
                          #:key (timeout %default-timeout))
@@ -198,26 +215,28 @@ without connecting if no store was given."
 
 (define (run-subcommand subcommand secrets-store-sref-arg options)
   "Run SUBCOMMAND against the store at SECRETS-STORE-SREF-ARG and return
-its exit code.  Return 2 if the libp2p daemon cannot be reached."
+its exit code.  Return 2 if a concierge error, such as an unreachable
+libp2p daemon or intro server, prevents connecting."
   (guard (exception
-          ((libp2p-daemon-unreachable-error? exception)
-           (format (current-error-port) "~a: ~a.\n"
-                   (exception-message exception)
-                   (car (exception-irritants exception)))
+          ((concierge-error? exception)
+           (format (current-error-port) "~a\n"
+                   (describe-exception exception))
            2))
     (connect-and-run subcommand secrets-store-sref-arg options)))
 
 (define (connect-and-run subcommand secrets-store-sref-arg options)
   (define vat
     (spawn-vat))
-  (define libp2p-netlayer
-    (spawn-libp2p-netlayer vat))
+  (define sturdyref
+    (string->ocapn-id secrets-store-sref-arg))
+  (define netlayer
+    (spawn-netlayer-for vat sturdyref))
   (define mycapn
     (with-vat vat
-      (spawn-mycapn libp2p-netlayer)))
+      (spawn-mycapn netlayer)))
   (define secrets-store-vow
     (with-vat vat
-      (<- mycapn 'enliven (string->ocapn-id secrets-store-sref-arg))))
+      (<- mycapn 'enliven sturdyref)))
   (define secret-name (option-ref options '(secret)))
   (define timeout (option-ref options 'timeout))
 

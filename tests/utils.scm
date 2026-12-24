@@ -6,6 +6,7 @@
   #:use-module (goblins persistence-store bloblin)
   #:use-module (concierge actors)
   #:export (environment
+            make-temporary-directory
             call-with-temporary-directory
             spawn-store-vat
             exit-code-and-errors))
@@ -16,12 +17,15 @@
   (lambda (name)
     (assoc-ref bindings name)))
 
+(define (make-temporary-directory)
+  "Create a new temporary directory and return its name."
+  (mkdtemp (string-append (or (getenv "TMPDIR") "/tmp")
+                          "/concierge-test-XXXXXX")))
+
 (define (call-with-temporary-directory proc)
   "Call PROC with a new temporary directory and delete the directory
 when PROC returns or exits non-locally."
-  (define directory
-    (mkdtemp (string-append (or (getenv "TMPDIR") "/tmp")
-                            "/concierge-test-XXXXXX")))
+  (define directory (make-temporary-directory))
   (dynamic-wind
     (const #t)
     (lambda () (proc directory))

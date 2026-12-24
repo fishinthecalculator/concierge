@@ -47,17 +47,22 @@
                  "store"
                  ((scheme-file "main")
                   (scheme-file "config")
-                  (scheme-file "netlayers")))
+                  (scheme-file "netlayers")
+                  (scheme-file "intro-server")))
                (directory "main" ((scheme-file "errors")))
                (scheme-file "errors")
                (scheme-file "main")
                (scheme-file "actors")
                (scheme-file "await")
                (scheme-file "utils")
+               (scheme-file "unix-domain-socket")
                (scheme-file "config")
                (scheme-file "hconfig")
                (hall-file "hconfig.scm.hall")))))
-         (tests ((directory "tests" ((scheme-file "store") (scheme-file "end-to-end")))))
+         (tests ((directory
+                   "tests"
+                   ((scheme-file "store")
+                    (scheme-file "end-to-end")))))
          (programs
            ((directory
               "scripts"

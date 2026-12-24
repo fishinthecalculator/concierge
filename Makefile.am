@@ -25,15 +25,17 @@ SUFFIXES = .scm .go
 .scm.go:
 	$(AM_V_GEN)$(top_builddir)/pre-inst-env $(GUILE_TOOLS) compile $(GUILE_TARGET) $(GUILE_WARNINGS) -o "$@" "$<"
 
-SOURCES = concierge/errors.scm \
-          concierge/store/netlayers.scm \
-          concierge/store/main.scm \
+SOURCES = concierge/store/main.scm \
           concierge/store/config.scm \
+          concierge/store/netlayers.scm \
+          concierge/store/intro-server.scm \
           concierge/main/errors.scm \
+          concierge/errors.scm \
           concierge/main.scm \
           concierge/actors.scm \
           concierge/await.scm \
           concierge/utils.scm \
+          concierge/unix-domain-socket.scm \
           concierge/config.scm \
           concierge/hconfig.scm
 

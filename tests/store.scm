@@ -7,6 +7,8 @@
   #:use-module (goblins persistence-store memory)
   #:use-module (concierge actors)
   #:use-module (concierge store main)
+  #:use-module (concierge unix-domain-socket)
+  #:use-module (concierge utils)
   #:use-module (ice-9 receive)
   #:use-module (srfi srfi-64)
   #:use-module (tests actors)
@@ -61,6 +63,25 @@
   "/home/user/.local/state/concierge"
   (state-directory #:getenv (environment '(("XDG_STATE_HOME" . "")
                                            ("HOME" . "/home/user")))))
+
+(test-equal "CONCIERGE_INTRO_SOCKET wins over XDG_RUNTIME_DIR"
+  "/env.sock"
+  (intro-socket-file #:getenv (environment '(("CONCIERGE_INTRO_SOCKET" . "/env.sock")
+                                             ("XDG_RUNTIME_DIR" . "/run")))))
+
+(test-equal "the default intro socket is under XDG_RUNTIME_DIR"
+  "/run/concierge/intro.sock"
+  (intro-socket-file #:getenv (environment '(("XDG_RUNTIME_DIR" . "/run")))
+                     #:fallback-directory "/state"))
+
+(test-equal "without XDG_RUNTIME_DIR, the intro socket is in the given directory"
+  "/state/intro.sock"
+  (intro-socket-file #:getenv (environment '(("XDG_RUNTIME_DIR" . "")))
+                     #:fallback-directory "/state"))
+
+(test-equal "without a directory, the intro socket is in the state directory"
+  "/xdg/concierge/intro.sock"
+  (intro-socket-file #:getenv (environment '(("XDG_STATE_HOME" . "/xdg")))))
 
 (test-equal "a secret survives a restart"
   "secret"
