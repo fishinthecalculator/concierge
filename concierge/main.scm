@@ -17,7 +17,8 @@
   #:use-module (concierge main errors)
   #:use-module (concierge recipients)
   #:use-module ((concierge utils)
-                #:select (call-with-atomic-output-file mkdir-p))
+                #:select (call-with-atomic-output-file call-with-system-error
+                          group-id mkdir-p user-id))
   #:use-module (ice-9 binary-ports)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
@@ -89,27 +90,20 @@ writes."
     #:error-port error-port
     #:timeout timeout))
 
-;; Return the system's description of the failure in EXCEPTION, a
-;; 'system-error', such as "No such file or directory".  Opening, reading,
-;; and writing fail with different messages, but all carry the errno.
-(define (system-error-reason exception)
-  (match (exception-args exception)
-    ((_subr _message _arguments (errno)) (strerror errno))))
-
 ;; Replace FILE with VALUE, a bytevector, atomically, with MODE and the
 ;; user and group IDs OWNER and GROUP (-1 for unchanged).  Create FILE's
 ;; missing parent directories with mode 755, masked by the umask.  Raise
 ;; &secret-output-error if this fails.
 (define (write-secret-file file value mode owner group)
-  (guard (exception
-          ((eq? (exception-kind exception) 'system-error)
-           (raise-exception
-            (secret-output-error file (system-error-reason exception)))))
-    (mkdir-p (dirname file) #:mode #o755)
-    (call-with-atomic-output-file file
-      (lambda (port)
-        (put-bytevector port value))
-      #:mode mode #:owner owner #:group group)))
+  (call-with-system-error
+      (lambda (reason)
+        (secret-output-error file reason))
+    (lambda ()
+      (mkdir-p (dirname file) #:mode #o755)
+      (call-with-atomic-output-file file
+        (lambda (port)
+          (put-bytevector port value))
+        #:mode mode #:owner owner #:group group))))
 
 (define* (fetch-secret vat grant-vow unseal
                        #:key
@@ -222,11 +216,11 @@ of FILE or, when FILE is #f, of everything left in INPUT-PORT.  Raise
       ((? eof-object?) #vu8())
       (bytes bytes)))
   (if file
-      (guard (exception
-              ((eq? (exception-kind exception) 'system-error)
-               (raise-exception
-                (secret-file-error file (system-error-reason exception)))))
-        (call-with-input-file file read-all #:binary #t))
+      (call-with-system-error
+          (lambda (reason)
+            (secret-file-error file reason))
+        (lambda ()
+          (call-with-input-file file read-all #:binary #t)))
       (read-all input-port)))
 
 (define* (remove-secret vat secrets-store-vow secret-name
@@ -410,33 +404,6 @@ connecting if SUBCOMMAND needs a store and none was given."
         (connect-and-run subcommand secrets-store-sref-arg options
                          config-file recipients-file))))))
 
-;; Return TEXT, from --owner or --group, as a number if it is made only
-;; of ASCII digits, as chown(1) reads it, or #f otherwise.
-(define (numeric-id text)
-  (and (not (string-null? text))
-       (string-every (string->char-set "0123456789") text)
-       (string->number text 10)))
-
-;; Return the user ID for TEXT, from --owner: a number, or the name of a
-;; user of this system.  Raise &unknown-user-error for an unknown name.
-(define (user-id text)
-  (match (numeric-id text)
-    (#f
-     (match (false-if-exception (getpwnam text))
-       (#f (raise-exception (unknown-user-error text)))
-       (entry (passwd:uid entry))))
-    (id id)))
-
-;; Return the group ID for TEXT, from --group: a number, or the name of a
-;; group of this system.  Raise &unknown-group-error for an unknown name.
-(define (group-id text)
-  (match (numeric-id text)
-    (#f
-     (match (false-if-exception (getgrnam text))
-       (#f (raise-exception (unknown-group-error text)))
-       (entry (group:gid entry))))
-    (id id)))
-
 ;; Return a vat and a list of vows for the objects at SREF-ARGS,
 ;; sturdyref strings, enlivened from that vat over one connection (see
 ;; 'enliven-all'), configured by CONFIG-FILE.
@@ -580,12 +547,11 @@ one of VARIABLES is dropped."
 (define (execute file arguments environment)
   ;; Buffered output would be lost.
   (flush-all-ports)
-  (guard (exception
-          ((eq? (exception-kind exception) 'system-error)
-           (raise-exception
-            (program-error (car arguments)
-                           (system-error-reason exception)))))
-    (apply execle file environment arguments)))
+  (call-with-system-error
+      (lambda (reason)
+        (program-error (car arguments) reason))
+    (lambda ()
+      (apply execle file environment arguments))))
 
 (define (run-exec options command config-file)
   "Run the 'exec' subcommand with OPTIONS and COMMAND, the program and its

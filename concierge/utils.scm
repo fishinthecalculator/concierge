@@ -8,6 +8,16 @@
   #:use-module ((srfi srfi-1) #:select (every))
   #:export (&state-directory-error
             state-directory-error?
+            &unknown-user-error
+            unknown-user-error?
+            unknown-user-error
+            &unknown-group-error
+            unknown-group-error?
+            unknown-group-error
+            call-with-system-error
+            xdg-directory
+            user-id
+            group-id
             call-with-atomic-output-file
             mkdir-p
             non-empty
@@ -28,6 +38,43 @@
    (make-exception-with-message
     "Cannot find a state directory: set --state-directory, \
 CONCIERGE_STATE_DIRECTORY, XDG_STATE_HOME, or HOME.")))
+
+;; Raised when --owner names no user of this system.
+(define-exception-type &unknown-user-error &concierge-error
+  make-unknown-user-error
+  unknown-user-error?)
+
+(define (unknown-user-error user)
+  "Return an &unknown-user-error for USER, a user name."
+  (make-exception
+   (make-unknown-user-error)
+   (make-exception-with-message "Unknown user")
+   (make-exception-with-irritants (list user))))
+
+;; Raised when --group names no group of this system.
+(define-exception-type &unknown-group-error &concierge-error
+  make-unknown-group-error
+  unknown-group-error?)
+
+(define (unknown-group-error group)
+  "Return an &unknown-group-error for GROUP, a group name."
+  (make-exception
+   (make-unknown-group-error)
+   (make-exception-with-message "Unknown group")
+   (make-exception-with-irritants (list group))))
+
+(define (call-with-system-error make-error thunk)
+  "Call THUNK and return its value.  If it raises a 'system-error', raise
+the exception MAKE-ERROR returns for the system's description of the
+failure, such as \"No such file or directory\", instead."
+  (guard (exception
+          ((eq? (exception-kind exception) 'system-error)
+           (raise-exception
+            (make-error
+             (match (exception-args exception)
+               ((_subr _message _arguments (errno)) (strerror errno))
+               (_ "unknown system error"))))))
+    (thunk)))
 
 (define* (mkdir-p directory #:key (mode #o700))
   "Create DIRECTORY and any missing parents with MODE, masked by the
@@ -71,6 +118,17 @@ again."
   "Return VALUE, or #f if it is #f or the empty string."
   (and value (not (string-null? value)) value))
 
+(define* (xdg-directory variable home-directory #:key (getenv getenv))
+  "Return the concierge directory in the XDG base directory VARIABLE,
+such as \"XDG_STATE_HOME\", or in HOME-DIRECTORY, such as
+\".local/state\", under $HOME if VARIABLE is unset or empty.  Return #f
+if HOME is unset or empty too.  GETENV can be replaced in tests."
+  (match (map (compose non-empty getenv) (list variable "HOME"))
+    (((? string? base) _) (string-append base "/concierge"))
+    ((#f (? string? home))
+     (string-append home "/" home-directory "/concierge"))
+    ((#f #f) #f)))
+
 (define* (state-directory #:optional cli-value #:key (getenv getenv))
   "Return the directory where the daemon keeps its state.
 
@@ -81,19 +139,10 @@ and raise a '&state-directory-error' if HOME is not set either.
 
 GETENV is a procedure that defaults to the usual Guile behavior. It can be
 used in tests to mock an environment."
-  (define (in-state-home state-home)
-    (string-append state-home "/concierge"))
-  (match (map non-empty
-              (list cli-value
-                    (getenv "CONCIERGE_STATE_DIRECTORY")
-                    (getenv "XDG_STATE_HOME")
-                    (getenv "HOME")))
-    (((? string? directory) _ _ _) directory)
-    ((#f (? string? directory) _ _) directory)
-    ((#f #f (? string? state-home) _) (in-state-home state-home))
-    ((#f #f #f (? string? home))
-     (in-state-home (string-append home "/.local/state")))
-    ((#f #f #f #f) (raise-exception (state-directory-error)))))
+  (or (non-empty cli-value)
+      (non-empty (getenv "CONCIERGE_STATE_DIRECTORY"))
+      (xdg-directory "XDG_STATE_HOME" ".local/state" #:getenv getenv)
+      (raise-exception (state-directory-error))))
 
 (define (connect-error? exception)
   "Return #t if EXCEPTION was raised by a failed connect(2) call."
@@ -140,3 +189,27 @@ labels that look the same are the same string."
   (and (string? label)
        (not (string-null? label))
        (string=? label (string-normalize-nfc label))))
+
+;; As chown(1) reads --owner and --group.
+(define (numeric-id text)
+  (and (not (string-null? text))
+       (string-every (string->char-set "0123456789") text)
+       (string->number text 10)))
+
+(define (account-id text lookup entry-id make-error)
+  (match (numeric-id text)
+    (#f
+     (match (false-if-exception (lookup text))
+       (#f (raise-exception (make-error text)))
+       (entry (entry-id entry))))
+    (id id)))
+
+(define (user-id text)
+  "Return the user ID for TEXT: a number, or the name of a user of this
+system.  Raise &unknown-user-error for an unknown name."
+  (account-id text getpwnam passwd:uid unknown-user-error))
+
+(define (group-id text)
+  "Return the group ID for TEXT: a number, or the name of a group of this
+system.  Raise &unknown-group-error for an unknown name."
+  (account-id text getgrnam group:gid unknown-group-error))

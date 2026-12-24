@@ -65,12 +65,9 @@ if neither variable is set to a non-empty value.
 
 It lives in the XDG data directory, not the state directory, because
 losing it cannot be undone.  GETENV can be replaced in tests."
-  (define (in-data-home data-home)
-    (string-append data-home "/concierge/identity"))
-  (match (map (compose non-empty getenv) '("XDG_DATA_HOME" "HOME"))
-    (((? string? data-home) _) (in-data-home data-home))
-    ((#f (? string? home)) (in-data-home (string-append home "/.local/share")))
-    ((#f #f) (raise-exception (identity-directory-error)))))
+  (match (xdg-directory "XDG_DATA_HOME" ".local/share" #:getenv getenv)
+    (#f (raise-exception (identity-directory-error)))
+    (directory (string-append directory "/identity"))))
 
 (define (spawn-identity-vat directory)
   "Spawn a persistent vat holding the identity kept in a Bloblin store in

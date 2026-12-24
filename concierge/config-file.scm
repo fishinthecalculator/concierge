@@ -204,16 +204,14 @@ set either.
 
 GETENV and FILE-EXISTS? default to the usual Guile procedures.  They
 can be used in tests to mock an environment and a file system."
-  (define (in-config-home config-home)
-    (find file-exists?
-          (map (lambda (extension)
-                 (string-append config-home "/concierge/"
-                                (program-file-name program) extension))
-               '(".scm" ".w"))))
-  (match (map non-empty (list (getenv "XDG_CONFIG_HOME") (getenv "HOME")))
-    (((? string? config-home) _) (in-config-home config-home))
-    ((#f (? string? home)) (in-config-home (string-append home "/.config")))
-    ((#f #f) #f)))
+  (match (xdg-directory "XDG_CONFIG_HOME" ".config" #:getenv getenv)
+    (#f #f)
+    (directory
+     (find file-exists?
+           (map (lambda (extension)
+                  (string-append directory "/" (program-file-name program)
+                                 extension))
+                '(".scm" ".w"))))))
 
 (define (file-language file)
   "Return the language FILE is written in, after its extension: Wisp

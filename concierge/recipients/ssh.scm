@@ -11,6 +11,7 @@
                           private-key-derive-secret))
   #:use-module (concierge crypto hpke)
   #:use-module (concierge errors)
+  #:use-module ((concierge utils) #:select (call-with-system-error))
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
@@ -260,13 +261,9 @@ ed25519 key or is malformed."
 (define (ssh-private-key-file->keys file)
   "Like 'ssh-private-key->keys', for the key in FILE.  Raise
 &invalid-ssh-key-error if FILE cannot be read."
-  (define (system-error-reason exception)
-    (match (exception-args exception)
-      ((_subr _message _arguments (errno)) (strerror errno))
-      (_ "cannot read the file")))
   (ssh-private-key->keys
-   (guard (exception
-           ((eq? (exception-kind exception) 'system-error)
-            (raise-exception
-             (invalid-ssh-key-error file (system-error-reason exception)))))
-     (call-with-input-file file get-string-all #:encoding "UTF-8"))))
+   (call-with-system-error
+       (lambda (reason)
+         (invalid-ssh-key-error file reason))
+     (lambda ()
+       (call-with-input-file file get-string-all #:encoding "UTF-8")))))
