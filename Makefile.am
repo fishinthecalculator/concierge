@@ -30,13 +30,15 @@ SOURCES = concierge/store/main.scm \
           concierge/store/netlayers.scm \
           concierge/store/intro-server.scm \
           concierge/main/errors.scm \
+          concierge/client/errors.scm \
+          concierge/netlayer/iroh.scm \
           concierge/crypto/hpke.scm \
+          concierge/recipients/ssh.scm \
           concierge/crypto-sealers.scm \
           concierge/recipients.scm \
-          concierge/recipients/ssh.scm \
           concierge/identity.scm \
           concierge/errors.scm \
-          concierge/netlayer/iroh.scm \
+          concierge/client.scm \
           concierge/main.scm \
           concierge/actors.scm \
           concierge/await.scm \
@@ -49,6 +51,7 @@ SOURCES = concierge/store/main.scm \
 TESTS = tests/store.scm \
         tests/end-to-end.scm \
         tests/grants.scm \
+        tests/client.scm \
         tests/config-file.scm \
         tests/crypto-sealers.scm \
         tests/identity.scm \

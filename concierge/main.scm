@@ -6,21 +6,16 @@
   #:use-module (config)
   #:use-module (goblins)
   #:use-module ((goblins actor-lib joiners) #:select (all-of*))
-  #:use-module ((goblins actor-lib timers) #:select ((timeout . timeout-vow)))
-  #:use-module (goblins ocapn netlayer unix-domain-socket)
-  #:use-module (goblins ocapn captp)
-  #:use-module ((goblins ocapn captp-types) #:select (captp-session-severed?))
   #:use-module (goblins ocapn ids)
-  #:use-module ((iroh) #:select (generate-secret-key))
   #:use-module (concierge await)
+  #:use-module (concierge client)
+  #:use-module (concierge client errors)
   #:use-module (concierge config-file)
   #:use-module (concierge crypto-sealers)
   #:use-module (concierge errors)
   #:use-module (concierge identity)
   #:use-module (concierge main errors)
-  #:use-module (concierge netlayer iroh)
   #:use-module (concierge recipients)
-  #:use-module (concierge unix-domain-socket)
   #:use-module ((concierge utils)
                 #:select (call-with-atomic-output-file mkdir-p))
   #:use-module (ice-9 binary-ports)
@@ -30,10 +25,7 @@
   #:use-module ((rnrs bytevectors)
                 #:select (bytevector? bytevector->u8-list utf8->string))
   #:use-module (srfi srfi-1)
-  #:export (%default-timeout
-            spawn-iroh-netlayer
-            spawn-unix-domain-socket-netlayer
-            read-secret-value
+  #:export (read-secret-value
             get-secret
             fetch-secret
             set-secret
@@ -47,106 +39,6 @@
             fetch-environment
             exec-environment
             main))
-
-;; How many seconds the client waits, by default, for the connection to
-;; the store and the answer to its request, together.
-(define %default-timeout 60)
-
-(define (spawn-iroh-netlayer vat)
-  "Spawn a ^iroh-netlayer with a new identity in VAT and return it.
-
-The client only dials, so its location needs no relay URL and the
-netlayer doesn't wait for one."
-  (with-vat vat
-    (spawn ^iroh-netlayer (generate-secret-key) #:online-timeout-ms 0)))
-
-(define (spawn-unix-domain-socket-netlayer vat intro-socket)
-  "Spawn a ^unix-domain-socket-netlayer in VAT, connected to the intro
-server listening on the file INTRO-SOCKET, and return it.  Raise
-&intro-server-unreachable-error if the connection fails.
-
-The netlayer gets a new identity on each run.  It must not be
-persisted: an intro server cannot register the same peer twice."
-  (define sock (connect-intro-server intro-socket))
-  (with-vat vat
-    (define netlayer (spawn ^unix-domain-socket-netlayer))
-    ($ netlayer 'add-server sock)
-    netlayer))
-
-(define (spawn-netlayer-for vat sturdyref config-file)
-  "Spawn, in VAT, a netlayer that can reach STURDYREF configured by the
-CONFIG-FILE, and return it.  Raise
-&unsupported-transport-error if the client has no netlayer for its
-transport."
-  (match (ocapn-peer-transport (ocapn-sturdyref-peer sturdyref))
-    ('iroh
-     (spawn-iroh-netlayer vat))
-    ('unix-domain-socket
-     (spawn-unix-domain-socket-netlayer
-      vat
-      (intro-socket-file
-       #:config-value (configured-intro-socket
-                       (load-config-file 'concierge config-file)))))
-    (transport
-     (raise-exception (unsupported-transport-error transport)))))
-
-(define* (unless-severed secrets-store-vow make-request
-                         #:key (timeout %default-timeout))
-  "Call MAKE-REQUEST, a thunk returning a promise for a request to
-SECRETS-STORE-VOW, and return a promise that settles like it.  If the
-CapTP session to the store severs first, break the returned promise
-with &store-connection-severed-error instead.  If neither happens
-within TIMEOUT seconds, counted from this call, break it with
-&store-timeout-error.  This is supposed to be called inside a vat."
-  (define-values (answer-vow answer-resolver)
-    (spawn-promise-and-resolver))
-  ;; SECRETS-STORE-VOW is still unresolved while the client connects, so
-  ;; this one deadline covers the connection and the request.
-  (on (timeout-vow timeout)
-      (lambda (_)
-        (<-np answer-resolver 'break (store-timeout-error timeout))))
-  (on secrets-store-vow
-      (lambda (secrets-store)
-        (on-sever secrets-store
-                  (lambda (_shutdown-type reason)
-                    (<-np answer-resolver 'break
-                          (store-connection-severed-error reason))))))
-  ;; A message sent to a remote object after the severance breaks with a
-  ;; bare '<captp-session-severed>', which has no reason.  When
-  ;; 'on-sever' fires first, the resolver ignores this second
-  ;; resolution, so the reason is kept.
-  (on (make-request)
-      (lambda (value)
-        (<-np answer-resolver 'fulfill value))
-      #:catch
-      (lambda (exception)
-        (<-np answer-resolver 'break
-              (if (captp-session-severed? exception)
-                  (store-connection-severed-error)
-                  exception))))
-  answer-vow)
-
-;; Return the envelope sealed for a secret: VALUE, a bytevector, with
-;; RECIPIENTS, the public keys it is sealed for.  Recipients travel inside
-;; the sealed value, so the store never learns them and cannot add one.
-(define (envelope value recipients)
-  (list 'concierge-secret-v1 value recipients))
-
-;; Return the value in OPENED, an unsealed envelope.  Raise
-;; &invalid-envelope-error if OPENED is not an envelope.
-(define (envelope-value opened)
-  (match opened
-    (('concierge-secret-v1 (? bytevector? value) ((? recipient?) ...))
-     value)
-    (_ (raise-exception (invalid-envelope-error)))))
-
-;; Return the recipients in OPENED, an unsealed envelope.  Raise
-;; &invalid-envelope-error if OPENED is not an envelope.
-(define (envelope-recipients opened)
-  (match opened
-    (('concierge-secret-v1 (? bytevector?) ((? recipient? recipients) ...))
-     recipients)
-    (_ (raise-exception (invalid-envelope-error)))))
 
 ;; Write VALUE, a bytevector, to OUTPUT-PORT.  A newline follows only if
 ;; OUTPUT-PORT is a terminal: it keeps the shell prompt off the value, but
@@ -558,43 +450,23 @@ connecting if SUBCOMMAND needs a store and none was given."
     (id id)))
 
 ;; Return a vat and a list of vows for the objects at SREF-ARGS,
-;; sturdyref strings, enlivened from that vat through one mycapn with one
-;; netlayer for each of their transports, configured by CONFIG-FILE.
-;; mycapn opens one session per peer, so sturdyrefs for objects of the
-;; same store share a connection.
-(define (enliven-all sref-args config-file)
-  (define vat
-    (spawn-vat))
-  (define sturdyrefs
-    (map string->ocapn-id sref-args))
-  (define (transport sturdyref)
-    (ocapn-peer-transport (ocapn-sturdyref-peer sturdyref)))
-  (define netlayers
-    (map (lambda (sturdyref)
-           (spawn-netlayer-for vat sturdyref config-file))
-         (delete-duplicates sturdyrefs
-                            (lambda (a b)
-                              (eq? (transport a) (transport b))))))
-  (define mycapn
-    (with-vat vat
-      (apply spawn-mycapn netlayers)))
+;; sturdyref strings, enlivened from that vat over one connection (see
+;; 'enliven-all'), configured by CONFIG-FILE.
+(define (enliven-sref-args sref-args config-file)
+  (define sturdyrefs (map string->ocapn-id sref-args))
   (for-each (lambda (sref-arg)
               (format (current-error-port)
                       "Connecting to the store on ~a, this can take a while.\n"
                       sref-arg))
             (delete-duplicates sref-args))
-  (values vat
-          (with-vat vat
-            (map (lambda (sturdyref)
-                   (<- mycapn 'enliven sturdyref))
-                 sturdyrefs))))
+  (enliven-all sturdyrefs #:config-file config-file))
 
 ;; Return a vat and a vow for the object at SREF-ARG, a sturdyref string,
 ;; enlivened from that vat through a netlayer for its transport,
 ;; configured by CONFIG-FILE.
 (define (enliven sref-arg config-file)
   (receive (vat vows)
-      (enliven-all (list sref-arg) config-file)
+      (enliven-sref-args (list sref-arg) config-file)
     (values vat (car vows))))
 
 (define (run-fetch options config-file)
@@ -746,7 +618,7 @@ arguments.  Return 2 if anything fails; on success, never return."
     (receive (_identity-vat _seal unseal _sealed?)
         (open-identity options)
       (receive (vat grant-vows)
-          (enliven-all (map cdr variables) config-file)
+          (enliven-sref-args (map cdr variables) config-file)
         (define secrets
           (fetch-environment vat (map cons (map car variables) grant-vows)
                              unseal

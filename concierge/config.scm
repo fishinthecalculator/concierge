@@ -8,6 +8,7 @@
   #:use-module (config licenses)
   #:use-module (config parser sexp)
   #:use-module (concierge hconfig)
+  #:use-module ((concierge client) #:select (%default-timeout))
   #:use-module (concierge main)
   #:use-module (concierge utils)
   #:use-module (srfi srfi-1)
