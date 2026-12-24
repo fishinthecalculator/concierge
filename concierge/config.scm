@@ -9,6 +9,7 @@
   #:use-module (config parser sexp)
   #:use-module (concierge hconfig)
   #:use-module (concierge main)
+  #:use-module (concierge utils)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 match)
   #:export (%configuration
@@ -49,7 +50,7 @@
       (arguments
        (list
         (argument
-         (name 'secret) (test string?) (handler identity)
+         (name 'secret) (test valid-secret-name?) (handler identity)
          (example "keycloak"))
         (argument
          (name 'value) (test string?) (handler identity)
@@ -63,7 +64,11 @@
         (argument
          (name 'secret) (test string?) (handler identity)
          (example "keycloak"))))
-      (synopsis "Configuration for the remove sub-command."))))
+      (synopsis "Configuration for the remove sub-command."))
+     (configuration
+      (name 'list)
+      (wanted '((keywords . (daemon))))
+      (synopsis "Configuration for the list sub-command."))))
    (parser sexp-parser)
    (copyright %copyright)
    (version %version)

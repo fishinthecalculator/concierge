@@ -24,6 +24,7 @@
             get-secret
             set-secret
             remove-secret
+            list-secrets
             main))
 
 ;; Raised when asked to run a subcommand the client does not know.
@@ -182,6 +183,28 @@ secret named SECRET-NAME, and 2 if the request failed."
             1)))
     #:error-port error-port))
 
+(define* (list-secrets vat secrets-store-vow
+                       #:key
+                       (output-port (current-output-port))
+                       (error-port (current-error-port)))
+  "Print the names of all secrets in SECRETS-STORE-VOW, using VAT, to
+OUTPUT-PORT, one per line and sorted.  Print nothing if there are none.
+Block until there is an answer.
+
+Return an exit code: 0 if the names were listed, even if there are
+none, and 2 if the request failed."
+  (await-request vat
+    (lambda ()
+      (unless-severed secrets-store-vow
+        (lambda ()
+          (<- secrets-store-vow 'list))))
+    (lambda (names)
+      (for-each (lambda (name)
+                  (format output-port "~a\n" name))
+                names)
+      0)
+    #:error-port error-port))
+
 (define (main subcommand options)
   "Run SUBCOMMAND with OPTIONS and return its exit code.  Return 2
 without connecting if no daemon was given."
@@ -228,5 +251,7 @@ its exit code.  Return 2 if the libp2p daemon cannot be reached."
                  (option-ref options '(value))))
     ("remove"
      (remove-secret vat secrets-store-vow secret-name))
+    ("list"
+     (list-secrets vat secrets-store-vow))
     (_
      (raise-exception (unknown-subcommand-error subcommand)))))

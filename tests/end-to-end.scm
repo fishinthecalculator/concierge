@@ -35,6 +35,23 @@
     (lambda ()
       (<- daemon-mycapn 'register store 'fake))))
 
+(define empty-store-sref
+  (await-promise daemon-vat
+    (lambda ()
+      (<- daemon-mycapn 'register (spawn ^secrets-store) 'fake))))
+
+(define (list-empty-store)
+  "Run list-secrets against an empty store from the client vat.  Return
+the exit code and what was printed to the output port."
+  (define output (open-output-string))
+  (define code
+    (list-secrets client-vat
+                  (with-vat client-vat
+                    (<- client-mycapn 'enliven empty-store-sref))
+                  #:output-port output
+                  #:error-port (open-output-string)))
+  (values code (get-output-string output)))
+
 (define (enliven-store)
   "Return a vow for the store, enlivened from the client vat."
   (with-vat client-vat
@@ -85,6 +102,45 @@ what was printed to the output port."
    (lambda (error-port)
      (remove-secret client-vat (enliven-store) "missing"
                     #:error-port error-port))))
+
+(define (client-list)
+  "Run list-secrets from the client vat.  Return the exit code and what
+was printed to the output port."
+  (define output (open-output-string))
+  (define code
+    (list-secrets client-vat (enliven-store)
+                  #:output-port output
+                  #:error-port (open-output-string)))
+  (values code (get-output-string output)))
+
+(test-equal "list secrets over CapTP"
+  '(0 "a\npassword\n")
+  (begin
+    (set-secret client-vat (enliven-store) "a" "a-value"
+                #:error-port (open-output-string))
+    (receive (code output) (client-list) (list code output))))
+
+(test-equal "list an empty store over CapTP"
+  '(0 "")
+  (receive (code output) (list-empty-store) (list code output)))
+
+(test-equal "the daemon rejects a name with a newline"
+  '(2 "Request failed: Unknown error occurred with remote object.\n")
+  (exit-code-and-errors
+   (lambda (error-port)
+     (set-secret client-vat (enliven-store) "a\nb" "secret"
+                 #:error-port error-port))))
+
+(test-equal "the client rejects a name with a newline"
+  '(quit (1))
+  ;; guile-config reports an invalid argument with (throw 'quit 1).
+  (guard (exception
+          ((eq? (exception-kind exception) 'quit)
+           (list (exception-kind exception) (exception-args exception))))
+    (parameterize ((current-error-port (open-output-string)))
+      (getopt-config-auto '("concierge" "set" "--daemon=x" "a\nb" "v")
+                          %configuration))
+    #f))
 
 (test-equal "fail without --daemon"
   '(2 "No daemon given: pass --daemon=<sturdyref>.\n")
