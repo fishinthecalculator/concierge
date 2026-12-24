@@ -16,30 +16,30 @@
   #:use-module (tests actors)
   #:use-module (tests utils))
 
-;;; A daemon vat and a client vat talking CapTP over Goblins' fake
+;;; A store vat and a client vat talking CapTP over Goblins' fake
 ;;; netlayer, so no libp2p daemon is needed.
 
 (define network-vat (spawn-vat #:name 'network))
 (define network (with-vat network-vat (spawn ^fake-network)))
 
-(define-values (daemon-vat daemon-mycapn daemon-netlayer)
-  (make-node network-vat network "daemon"))
+(define-values (store-vat store-mycapn store-netlayer)
+  (make-node network-vat network "store"))
 (define-values (client-vat client-mycapn client-netlayer)
   (make-node network-vat network "client"))
 
-(define store (with-vat daemon-vat (spawn ^secrets-store)))
-(with-vat daemon-vat
+(define store (with-vat store-vat (spawn ^secrets-store)))
+(with-vat store-vat
   ($ store 'set "password" "secret"))
 
 (define store-sref
-  (await-promise daemon-vat
+  (await-promise store-vat
     (lambda ()
-      (<- daemon-mycapn 'register store 'fake))))
+      (<- store-mycapn 'register store 'fake))))
 
 (define empty-store-sref
-  (await-promise daemon-vat
+  (await-promise store-vat
     (lambda ()
-      (<- daemon-mycapn 'register (spawn ^secrets-store) 'fake))))
+      (<- store-mycapn 'register (spawn ^secrets-store) 'fake))))
 
 (define (list-empty-store)
   "Run list-secrets against an empty store from the client vat.  Return
@@ -125,7 +125,7 @@ was printed to the output port."
   '(0 "")
   (receive (code output) (list-empty-store) (list code output)))
 
-(test-equal "the daemon rejects a name with a newline"
+(test-equal "the store rejects a name with a newline"
   '(2 "Request failed: Unknown error occurred with remote object.\n")
   (exit-code-and-errors
    (lambda (error-port)
@@ -139,12 +139,12 @@ was printed to the output port."
           ((eq? (exception-kind exception) 'quit)
            (list (exception-kind exception) (exception-args exception))))
     (parameterize ((current-error-port (open-output-string)))
-      (getopt-config-auto '("concierge" "set" "--daemon=x" "a\nb" "v")
+      (getopt-config-auto '("concierge" "set" "--store=x" "a\nb" "v")
                           %configuration))
     #f))
 
-(test-equal "fail without --daemon"
-  '(2 "No daemon given: pass --daemon=<sturdyref>.\n")
+(test-equal "fail without --store"
+  '(2 "No store given: pass --store=<sturdyref>.\n")
   (exit-code-and-errors
    (lambda (error-port)
      (parameterize ((current-error-port error-port))
@@ -152,13 +152,13 @@ was printed to the output port."
         (getopt-config-auto '("concierge" "get" "password")
                             %configuration))))))
 
-(test-equal "fail with an empty --daemon"
-  '(2 "No daemon given: pass --daemon=<sturdyref>.\n")
+(test-equal "fail with an empty --store"
+  '(2 "No store given: pass --store=<sturdyref>.\n")
   (exit-code-and-errors
    (lambda (error-port)
      (parameterize ((current-error-port error-port))
        (parse-options
-        (getopt-config-auto '("concierge" "get" "--daemon=" "password")
+        (getopt-config-auto '("concierge" "get" "--store=" "password")
                             %configuration))))))
 
 (define (spawn-netlayer-without-daemon directory)

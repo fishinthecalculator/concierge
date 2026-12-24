@@ -12,7 +12,7 @@ AM_SILENT_RULES([yes])
 
 AC_CONFIG_FILES([Makefile])
 AC_CONFIG_FILES([pre-inst-env], [chmod +x pre-inst-env])
-AC_CONFIG_FILES([scripts/concierge-daemon],[chmod +x scripts/concierge-daemon])
+AC_CONFIG_FILES([scripts/concierge-store],[chmod +x scripts/concierge-store])
 AC_CONFIG_FILES([scripts/concierge],[chmod +x scripts/concierge])
 dnl Search for 'guile' and 'guild'.  This macro defines
 dnl 'GUILE_EFFECTIVE_VERSION'.

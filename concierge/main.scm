@@ -187,13 +187,13 @@ none, and 2 if the request failed or timed out."
 
 (define (main subcommand options)
   "Run SUBCOMMAND with OPTIONS and return its exit code.  Return 2
-without connecting if no daemon was given."
-  (define secrets-store-sref-arg (option-ref options 'daemon))
+without connecting if no store was given."
+  (define secrets-store-sref-arg (option-ref options 'store))
   (if secrets-store-sref-arg
       (run-subcommand subcommand secrets-store-sref-arg options)
       (begin
         (format (current-error-port)
-                "No daemon given: pass --daemon=<sturdyref>.\n")
+                "No store given: pass --store=<sturdyref>.\n")
         2)))
 
 (define (run-subcommand subcommand secrets-store-sref-arg options)

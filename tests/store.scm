@@ -1,18 +1,18 @@
 ;;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;;; Copyright © 2026 SUSE LLC
 
-(define-module (tests daemon)
+(define-module (tests store)
   #:use-module (goblins)
   #:use-module (goblins ocapn ids)
   #:use-module (goblins persistence-store memory)
   #:use-module (concierge actors)
-  #:use-module (concierge daemon main)
+  #:use-module (concierge store main)
   #:use-module (ice-9 receive)
   #:use-module (srfi srfi-64)
   #:use-module (tests actors)
   #:use-module (tests utils))
 
-(test-begin "daemon")
+(test-begin "store")
 
 (test-equal "set a secret and get it back"
   "secret"
@@ -81,4 +81,4 @@
           (equal? (car swiss-nums) (cadr swiss-nums))
           (equal? first again))))
 
-(test-end "daemon")
+(test-end "store")

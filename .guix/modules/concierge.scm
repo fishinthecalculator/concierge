@@ -85,7 +85,7 @@
                   "GUILE_LOAD_COMPILED_PATH"
                   (compiled-dir out version)
                   (compiled-dir "" version))))
-              ,''("concierge" "concierge-daemon")))))))))
+              ,''("concierge" "concierge-store")))))))))
    (native-inputs
     (list autoconf
           automake

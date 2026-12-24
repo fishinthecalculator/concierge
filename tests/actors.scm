@@ -11,7 +11,7 @@
   #:use-module (fibers channels)
   #:use-module (concierge actors)
   #:use-module (concierge await)
-  #:use-module (concierge daemon main)
+  #:use-module (concierge store main)
   #:use-module (ice-9 receive)
   #:export (^unresponsive-store
             ^stub-netlayer
@@ -52,7 +52,7 @@ the netlayer."
 
 (define (register-twice)
   "Register a store twice with two stub netlayers, using a new mycapn
-each time like each start of the daemon.  Return both lists of
+each time like each start of the store.  Return both lists of
 sturdyrefs."
   (define vat (spawn-vat))
   (define store (with-vat vat (spawn ^secrets-store)))

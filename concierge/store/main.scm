@@ -2,7 +2,7 @@
 ;;; Copyright © 2024 Giacomo Leidi <goodoldpaul@autistici.org>
 ;;; Copyright © 2026 SUSE LLC
 
-(define-module (concierge daemon main)
+(define-module (concierge store main)
   #:use-module (config)
   #:use-module (goblins)
   #:use-module (goblins actor-lib cell)
@@ -16,7 +16,7 @@
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (concierge actors)
-  #:use-module (concierge daemon netlayers)
+  #:use-module (concierge store netlayers)
   #:use-module (concierge errors)
   #:use-module (concierge utils)
   #:export (&state-directory-error

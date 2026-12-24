@@ -22,8 +22,8 @@
    (keywords
     (list
      (setting
-      (name 'daemon)
-      ;; An empty --daemon counts as no daemon at all.
+      (name 'store)
+      ;; An empty --store counts as no store at all.
       (handler (match-lambda
                  ("" #f)
                  (value value)))
@@ -31,8 +31,8 @@
       (test (lambda (value) (or (not value) (string? value))))
       (example "ocapn://QmaF3aMLKJwLMNjiiKTiCiSG7zo4QVBYY4QhnuWR3bXvy9.libp2p/s/zu-WX43PsmLLSm4UFC7koQkfo9415nP1wRji6Ot8ukw")
       (default #f)
-      (synopsis "The URL for the daemon component.")
-      (description "The sturdyref to the daemon actor codified as an OCAPN URL."))
+      (synopsis "The sturdyref of the secrets store.")
+      (description "The sturdyref of the secrets store, as an OCapN URL."))
      (setting
       (name 'timeout)
       (handler (lambda (value)
@@ -47,7 +47,7 @@
     (list
      (configuration
       (name 'get)
-      (wanted '((keywords . (daemon timeout))))
+      (wanted '((keywords . (store timeout))))
       (arguments
        (list
         (argument
@@ -56,7 +56,7 @@
       (synopsis "Configuration for the get sub-command."))
      (configuration
       (name 'set)
-      (wanted '((keywords . (daemon timeout))))
+      (wanted '((keywords . (store timeout))))
       (arguments
        (list
         (argument
@@ -68,7 +68,7 @@
       (synopsis "Configuration for the set sub-command."))
      (configuration
       (name 'remove)
-      (wanted '((keywords . (daemon timeout))))
+      (wanted '((keywords . (store timeout))))
       (arguments
        (list
         (argument
@@ -77,7 +77,7 @@
       (synopsis "Configuration for the remove sub-command."))
      (configuration
       (name 'list)
-      (wanted '((keywords . (daemon timeout))))
+      (wanted '((keywords . (store timeout))))
       (synopsis "Configuration for the list sub-command."))))
    (parser sexp-parser)
    (copyright %copyright)

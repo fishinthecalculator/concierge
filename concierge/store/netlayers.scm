@@ -1,7 +1,7 @@
 ;;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;;; Copyright © 2026 SUSE LLC
 
-(define-module (concierge daemon netlayers)
+(define-module (concierge store netlayers)
   #:use-module (goblins)
   #:use-module (goblins actor-lib cell)
   #:use-module (goblins actor-lib common)

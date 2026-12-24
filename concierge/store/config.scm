@@ -2,7 +2,7 @@
 ;;; Copyright © 2024 Giacomo Leidi <goodoldpaul@autistici.org>
 ;;; Copyright © 2026 SUSE LLC
 
-(define-module (concierge daemon config)
+(define-module (concierge store config)
   #:use-module (config)
   #:use-module (config api)
   #:use-module (config licenses)
@@ -11,15 +11,15 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
   #:use-module (concierge hconfig)
-  #:use-module (concierge daemon netlayers)
-  #:use-module (concierge daemon main)
+  #:use-module (concierge store netlayers)
+  #:use-module (concierge store main)
   #:export (%configuration
             parse-options))
 
 (define %configuration
   (configuration
-   (name 'concierge-daemon)
-   (synopsis "The root configuration for concierge-daemon.")
+   (name 'concierge-store)
+   (synopsis "The root configuration for concierge-store.")
    (subcommands
     (list
      (configuration
@@ -80,9 +80,9 @@ Supported netlayers: "
 
 (define (parse-options options)
   (match (full-command options)
-   (("concierge-daemon")
+   (("concierge-store")
     (emit-help options))
-   (("concierge-daemon" "host")
+   (("concierge-store" "host")
     (main (option-ref options 'state-directory)
           #:max-bloblin-files (option-ref options 'max-bloblin-files)
           #:netlayers (option-ref options 'netlayer)))))

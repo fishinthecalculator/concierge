@@ -20,7 +20,7 @@
          "NEWS" "AUTHORS" "ChangeLog" "HACKING"
          ".gitignore"
          "scripts/concierge$"
-         "scripts/concierge-daemon$"
+         "scripts/concierge-store$"
          ".*\\.go$"
          ".*\\.sin$"
          ".*\\.sed$"
@@ -44,7 +44,7 @@
            ((directory
               "concierge"
               ((directory
-                 "daemon"
+                 "store"
                  ((scheme-file "main")
                   (scheme-file "config")
                   (scheme-file "netlayers")))
@@ -57,11 +57,11 @@
                (scheme-file "config")
                (scheme-file "hconfig")
                (hall-file "hconfig.scm.hall")))))
-         (tests ((directory "tests" ((scheme-file "daemon") (scheme-file "end-to-end")))))
+         (tests ((directory "tests" ((scheme-file "store") (scheme-file "end-to-end")))))
          (programs
            ((directory
               "scripts"
-              ((in-file "concierge-daemon")
+              ((in-file "concierge-store")
                (in-file "concierge")))))
          (documentation
            ((org-file "README")

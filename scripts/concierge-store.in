@@ -4,9 +4,9 @@
 ;;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;;; Copyright © 2024 Giacomo Leidi <goodoldpaul@autistici.org>
 
-(define-module (concierge-daemon)
+(define-module (concierge-store)
   #:use-module (config)
-  #:use-module (concierge daemon config))
+  #:use-module (concierge store config))
 
 (define* (main #:optional (args (command-line)))
   (define options (getopt-config-auto args %configuration))

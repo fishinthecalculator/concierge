@@ -1,4 +1,4 @@
-bin_SCRIPTS = scripts/concierge-daemon \
+bin_SCRIPTS = scripts/concierge-store \
               scripts/concierge
 
 nodist_noinst_SCRIPTS = pre-inst-env
@@ -26,9 +26,9 @@ SUFFIXES = .scm .go
 	$(AM_V_GEN)$(top_builddir)/pre-inst-env $(GUILE_TOOLS) compile $(GUILE_TARGET) $(GUILE_WARNINGS) -o "$@" "$<"
 
 SOURCES = concierge/errors.scm \
-          concierge/daemon/netlayers.scm \
-          concierge/daemon/main.scm \
-          concierge/daemon/config.scm \
+          concierge/store/netlayers.scm \
+          concierge/store/main.scm \
+          concierge/store/config.scm \
           concierge/main/errors.scm \
           concierge/main.scm \
           concierge/actors.scm \
@@ -37,7 +37,7 @@ SOURCES = concierge/errors.scm \
           concierge/config.scm \
           concierge/hconfig.scm
 
-TESTS = tests/daemon.scm \
+TESTS = tests/store.scm \
         tests/end-to-end.scm
 
 TEST_EXTENSIONS = .scm
