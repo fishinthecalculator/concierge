@@ -15,6 +15,15 @@
      (version 0)
      (commit "f260da13666cd41ae3202270784e61e062a3999c")
      (signer "8D10 60B9 6BB8 292E 829B  7249 AED4 1CC1 93B7 01E2"))))
+  (channel
+   (name guile-iroh)
+   (url "https://codeberg.org/fishinthecalculator/guile-iroh.git")
+   ;; Enable signature verification:
+   (introduction
+    (channel-introduction
+     (version 0)
+     (commit "53fc194d103a51c2b316cb3a5ed5e9ea6aabde04")
+     (signer "50E1 7BE0 D210 C883 D675  3150 4A3D 07EF D05C 4045"))))
   ;; XXX: guix-records has no .guix-authorizations yet, so it cannot have
   ;; a channel introduction and is not authenticated.
   (channel
