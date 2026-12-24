@@ -9,6 +9,7 @@
   (channel
    (name small-guix)
    (url "https://codeberg.org/fishinthecalculator/small-guix.git")
+   (branch "main")
    ;; Enable signature verification:
    (introduction
     (channel-introduction
@@ -18,6 +19,7 @@
   (channel
    (name guile-iroh)
    (url "https://codeberg.org/fishinthecalculator/guile-iroh.git")
+   (branch "main")
    ;; Enable signature verification:
    (introduction
     (channel-introduction
@@ -28,4 +30,5 @@
   ;; a channel introduction and is not authenticated.
   (channel
    (name guix-records)
-   (url "https://codeberg.org/fishinthecalculator/guix-records.git"))))
+   (url "https://codeberg.org/fishinthecalculator/guix-records.git")
+   (branch "main"))))
