@@ -31,7 +31,17 @@
             unknown-recipient-error
             &invalid-envelope-error
             invalid-envelope-error?
-            invalid-envelope-error))
+            invalid-envelope-error
+            &secret-output-error
+            secret-output-error?
+            secret-output-error-file
+            secret-output-error
+            &unknown-user-error
+            unknown-user-error?
+            unknown-user-error
+            &unknown-group-error
+            unknown-group-error?
+            unknown-group-error))
 
 ;;; Exception types raised by the client in (concierge main).
 
@@ -146,3 +156,41 @@ file")
     "The secret's value is not in the format this client writes")
    ;; 'describe-exception' needs irritants, even none.
    (make-exception-with-irritants '())))
+
+;; Raised when the client cannot write a secret's value to a file.
+(define-exception-type &secret-output-error &concierge-error
+  make-secret-output-error
+  secret-output-error?
+  (file secret-output-error-file))
+
+(define (secret-output-error file reason)
+  "Return a &secret-output-error for FILE, which could not be written
+because of REASON, a string such as \"Permission denied\"."
+  (make-exception
+   (make-secret-output-error file)
+   (make-exception-with-message "Cannot write the secret value")
+   (make-exception-with-irritants (list file reason))))
+
+;; Raised when --owner names no user of this system.
+(define-exception-type &unknown-user-error &concierge-error
+  make-unknown-user-error
+  unknown-user-error?)
+
+(define (unknown-user-error user)
+  "Return an &unknown-user-error for USER, a user name."
+  (make-exception
+   (make-unknown-user-error)
+   (make-exception-with-message "Unknown user")
+   (make-exception-with-irritants (list user))))
+
+;; Raised when --group names no group of this system.
+(define-exception-type &unknown-group-error &concierge-error
+  make-unknown-group-error
+  unknown-group-error?)
+
+(define (unknown-group-error group)
+  "Return an &unknown-group-error for GROUP, a group name."
+  (make-exception
+   (make-unknown-group-error)
+   (make-exception-with-message "Unknown group")
+   (make-exception-with-irritants (list group))))

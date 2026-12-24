@@ -108,6 +108,65 @@
          (example "keycloak"))))
       (synopsis "Configuration for the remove sub-command."))
      (configuration
+      (name 'fetch)
+      (wanted '((keywords . (timeout identity-directory ssh-host-key))))
+      (keywords
+       (list
+        (setting
+         (name 'grant)
+         ;; An empty --grant counts as no grant at all.
+         (handler (match-lambda
+                    ("" #f)
+                    (value value)))
+         (test (lambda (value) (or (not value) (string? value))))
+         (example "ocapn://ee9da4d450d0a4f4428215dd266014804958dbfca7873abbfacaad3b14f48fb2.iroh/s/9h1kFZf3k6sV8ZqXyQ0m8m0d1oJ6c4V0r3sQx8yHn3U?relay=https%3A%2F%2Feuc1-1.relay.n0.iroh.link.%2F")
+         (default #f)
+         (synopsis "The sturdyref of a read-only grant for one secret.")
+         (description "The sturdyref of a read-only grant for one secret, as an OCapN URL."))
+        (setting
+         (name 'output)
+         (test (lambda (value) (or (not value) (string? value))))
+         (example "/run/concierge/secrets/postgresql")
+         (default #f)
+         (synopsis "Write the value to FILE instead of stdout.")
+         (description "The file to write the exact bytes of the value to.  It is replaced atomically, and missing parent directories are created with mode 755.  If fetching fails, an existing file is left alone.  Without this option, the value is written to stdout."))
+        (setting
+         (name 'owner)
+         ;; Its first letter would clash with --output's or --grant's.
+         (character #f)
+         (test (lambda (value) (or (not value) (string? value))))
+         (example "postgres")
+         (default #f)
+         (synopsis "Give the --output file to USER, a name or a user ID.")
+         (description "The user owning the file given with --output, as a name or a numeric user ID.  By default, the file belongs to the user running the command."))
+        (setting
+         (name 'group)
+         ;; Its first letter would clash with --output's or --grant's.
+         (character #f)
+         (test (lambda (value) (or (not value) (string? value))))
+         (example "postgres")
+         (default #f)
+         (synopsis "Give the --output file to GROUP, a name or a group ID.")
+         (description "The group of the file given with --output, as a name or a numeric group ID.  By default, the file gets the primary group of the user running the command."))
+        (setting
+         (name 'mode)
+         ;; Only octal digits: string->number would honor a radix prefix
+         ;; such as #x.
+         (handler (lambda (value)
+                    (if (and (not (string-null? value))
+                             (string-every (string->char-set "01234567")
+                                           value))
+                        (string->number value 8)
+                        value)))
+         (test (lambda (value)
+                 (or (not value)
+                     (and (exact-integer? value) (<= 0 value #o777)))))
+         (example "440")
+         (default #f)
+         (synopsis "Give the --output file the octal permissions MODE.")
+         (description "The permissions of the file given with --output, in octal, from 0 to 777.  The default is 600."))))
+      (synopsis "Fetch a secret through a read-only grant."))
+     (configuration
       (name 'identity)
       (wanted '((keywords . (identity-directory ssh-host-key))))
       (synopsis "Print this identity's public key, to use with --recipient."))

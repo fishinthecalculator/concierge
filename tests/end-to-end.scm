@@ -15,6 +15,7 @@
   #:use-module (concierge main errors)
   #:use-module (ice-9 binary-ports)
   #:use-module (ice-9 exceptions)
+  #:use-module ((ice-9 ftw) #:select (scandir))
   #:use-module ((ice-9 iconv) #:select (bytevector->string))
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
@@ -437,5 +438,186 @@ from a file that doesn't exist."
        (parse-options
         (getopt-config-auto '("concierge" "get" "--store=" "password")
                             %configuration))))))
+
+;;; The fetch subcommand.
+
+(define (grant-sref name label)
+  "Grant LABEL read-only access to the secret NAME and return the grant's
+sturdyref."
+  (await-promise store-vat
+    (lambda ()
+      (match ($ store 'grant name label)
+        ((_swiss-num . grant)
+         (<- store-mycapn 'register grant 'fake))))))
+
+(define* (client-fetch sref #:key (unseal unseal) (output-file #f)
+                       (mode #o600) (owner -1) (group -1))
+  "Run fetch-secret for the grant SREF from the client vat, unsealing
+with UNSEAL, writing to OUTPUT-FILE, if given, with MODE, OWNER, and
+GROUP.  Return the exit code, the bytes written to the output port, and
+what was printed to the error port."
+  (define-values (output get-bytes) (open-bytevector-output-port))
+  (define error-port (open-output-string))
+  (define code
+    (fetch-secret client-vat
+                  (with-vat client-vat
+                    (<- client-mycapn 'enliven sref))
+                  unseal
+                  #:output-file output-file
+                  #:mode mode
+                  #:owner owner
+                  #:group group
+                  #:output-port output
+                  #:error-port error-port))
+  (list code (get-bytes) (get-output-string error-port)))
+
+(define (file-bytes file)
+  "Return the contents of FILE as a bytevector."
+  (call-with-input-file file get-bytevector-all #:binary #t))
+
+(define (directory-files directory)
+  "Return the names of the files in DIRECTORY, sorted."
+  (scandir directory (lambda (name) (not (member name '("." ".."))))))
+
+(test-equal "fetch writes a granted secret to the output port"
+  (list 0 (string->utf8 "secret") "")
+  (client-fetch (grant-sref "password" "db1")))
+
+(define (fetch-after-rotation)
+  "Grant access to a secret, set it again, and fetch it through the
+grant.  Return what fetch-secret returns."
+  (client-set "rotated" (string->utf8 "old"))
+  (define sref (grant-sref "rotated" "db1"))
+  (client-set "rotated" (string->utf8 "new"))
+  (client-fetch sref))
+
+(test-equal "fetch through a grant gets the latest value"
+  (list 0 (string->utf8 "new") "")
+  (fetch-after-rotation))
+
+(define (fetch-to-new-file)
+  "Fetch a secret with a non-Latin name and value to a file in
+directories that do not exist yet.  Return the exit code, the file's
+bytes, its mode, user ID, and group ID, and the modes of the
+directories fetch created."
+  ;; Japanese, apple (ringo).
+  (client-set "りんご" (string->utf8 "梨"))  ; Chinese, pear (li).
+  (call-with-temporary-directory
+   (lambda (directory)
+     ;; Japanese, apple (ringo).
+     (define parent (string-append directory "/secrets/りんご"))
+     (define file (string-append parent "/value"))
+     (match (client-fetch (grant-sref "りんご" "db1")
+                          #:output-file file
+                          #:mode #o440
+                          #:owner (getuid)
+                          #:group (getgid))
+       ((code output errors)
+        (define status (stat file))
+        (list code output errors
+              (file-bytes file)
+              (stat:perms status)
+              (stat:uid status)
+              (stat:gid status)
+              (map (lambda (directory)
+                     (stat:perms (stat directory)))
+                   (list (dirname parent) parent))))))))
+
+(test-equal "fetch writes the value to a new file in new directories"
+  (list 0 #vu8() "" (string->utf8 "梨") #o440 (getuid) (getgid)
+        (make-list 2 (logand #o755 (lognot (umask)))))
+  (fetch-to-new-file))
+
+(define* (fetch-over-existing-file #:key (unseal unseal))
+  "Write a file, then fetch a secret over it, unsealing with UNSEAL.
+Return the exit code, what the file holds, and the files in its
+directory."
+  (call-with-temporary-directory
+   (lambda (directory)
+     (define file (string-append directory "/password"))
+     (call-with-output-file file
+       (lambda (port)
+         (put-bytevector port (string->utf8 "old")))
+       #:binary #t)
+     (match (client-fetch (grant-sref "password" "db1")
+                          #:unseal unseal
+                          #:output-file file)
+       ((code _output _errors)
+        (list code (file-bytes file) (directory-files directory)))))))
+
+(test-equal "fetch replaces an existing file and leaves no temporary file"
+  (list 0 (string->utf8 "secret") '("password"))
+  (fetch-over-existing-file))
+
+(define (other-unsealer)
+  "Return the unsealer of a new identity."
+  (receive (_seal other-unseal _sealed?)
+      (with-vat client-vat (spawn-crypto-sealer-triplet))
+    other-unseal))
+
+(test-equal "a fetch that cannot open the value leaves the file alone"
+  (list 2 (string->utf8 "old") '("password"))
+  (fetch-over-existing-file #:unseal (other-unsealer)))
+
+(define (fetch-under-regular-file)
+  "Fetch a secret to a file whose parent is a regular file.  Return the
+exit code, what was printed to the error port, and the expected error
+message."
+  (call-with-temporary-directory
+   (lambda (directory)
+     (define parent (string-append directory "/plain"))
+     (define file (string-append parent "/password"))
+     (call-with-output-file parent (const #t) #:binary #t)
+     (match (client-fetch (grant-sref "password" "db1")
+                          #:output-file file)
+       ((code _output errors)
+        (list code errors
+              (format #f "Request failed: Cannot write the secret value: \
+~a: Not a directory.\n" file)))))))
+
+(test-assert "fetch reports a file it cannot write"
+  (match (fetch-under-regular-file)
+    ((2 errors expected) (string=? errors expected))
+    (_ #f)))
+
+(define (run-fetch-command . arguments)
+  "Run 'concierge fetch ARGUMENTS...' through parse-options.  Return the
+exit code and what was printed to stderr."
+  (exit-code-and-errors
+   (lambda (error-port)
+     (parameterize ((current-error-port error-port))
+       (parse-options
+        (getopt-config-auto (cons* "concierge" "fetch" arguments)
+                            %configuration))))))
+
+(test-equal "fetch fails without --grant"
+  '(2 "No grant given: pass --grant=<sturdyref>.\n")
+  (run-fetch-command "--output=/tmp/password"))
+
+(test-equal "fetch fails with --owner, --group, or --mode but no --output"
+  (make-list 3 '(2 "--owner, --group, and --mode need --output.\n"))
+  (map (lambda (option)
+         (run-fetch-command "--grant=ocapn://store.fake/s/x" option))
+       '("--owner=root" "--group=root" "--mode=400")))
+
+(test-equal "fetch fails for an unknown owner before connecting"
+  ;; Russian, apple (yabloko).
+  '(2 "Unknown user: яблоко.\n")
+  (run-fetch-command "--grant=ocapn://store.fake/s/x"
+                     "--output=/tmp/password"
+                     "--owner=яблоко"))
+
+(test-equal "fetch fails for an unknown group before connecting"
+  ;; Russian, pear (grusha).
+  '(2 "Unknown group: груша.\n")
+  (run-fetch-command "--grant=ocapn://store.fake/s/x"
+                     "--output=/tmp/password"
+                     "--group=груша"))
+
+(test-equal "--mode is read in octal"
+  #o440
+  (option-ref (getopt-config-auto '("concierge" "fetch" "--mode=0440")
+                                  %configuration)
+              'mode))
 
 (test-end "end-to-end")

@@ -20,6 +20,8 @@
   #:use-module (concierge netlayer iroh)
   #:use-module (concierge recipients)
   #:use-module (concierge unix-domain-socket)
+  #:use-module ((concierge utils)
+                #:select (call-with-atomic-output-file mkdir-p))
   #:use-module (ice-9 binary-ports)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
@@ -31,6 +33,7 @@
             spawn-unix-domain-socket-netlayer
             read-secret-value
             get-secret
+            fetch-secret
             set-secret
             remove-secret
             list-secrets
@@ -138,6 +141,14 @@ within TIMEOUT seconds, counted from this call, break it with
      recipients)
     (_ (raise-exception (invalid-envelope-error)))))
 
+;; Write VALUE, a bytevector, to OUTPUT-PORT.  A newline follows only if
+;; OUTPUT-PORT is a terminal: it keeps the shell prompt off the value, but
+;; a file or a pipe gets the exact bytes.
+(define (write-value-to-port value output-port)
+  (put-bytevector output-port value)
+  (when (isatty? output-port)
+    (newline output-port)))
+
 (define* (get-secret vat secrets-store-vow unseal secret-name
                      #:key
                      (output-port (current-output-port))
@@ -163,16 +174,76 @@ writes."
       (if sealed-value
           (on (<- unseal sealed-value)
               (lambda (opened)
-                (put-bytevector output-port (envelope-value opened))
-                ;; A newline keeps the shell prompt off the value, but
-                ;; a file or a pipe gets the exact bytes.
-                (when (isatty? output-port)
-                  (newline output-port))
+                (write-value-to-port (envelope-value opened) output-port)
                 0)
               #:promise? #t)
           (begin
             (format error-port "No secret named ~s.\n" secret-name)
             1)))
+    #:error-port error-port))
+
+;; Return the system's description of the failure in EXCEPTION, a
+;; 'system-error', such as "No such file or directory".  Opening, reading,
+;; and writing fail with different messages, but all carry the errno.
+(define (system-error-reason exception)
+  (match (exception-args exception)
+    ((_subr _message _arguments (errno)) (strerror errno))))
+
+;; Replace FILE with VALUE, a bytevector, atomically, with MODE and the
+;; user and group IDs OWNER and GROUP (-1 for unchanged).  Create FILE's
+;; missing parent directories with mode 755, masked by the umask.  Raise
+;; &secret-output-error if this fails.
+(define (write-secret-file file value mode owner group)
+  (guard (exception
+          ((eq? (exception-kind exception) 'system-error)
+           (raise-exception
+            (secret-output-error file (system-error-reason exception)))))
+    (mkdir-p (dirname file) #:mode #o755)
+    (call-with-atomic-output-file file
+      (lambda (port)
+        (put-bytevector port value))
+      #:mode mode #:owner owner #:group group)))
+
+(define* (fetch-secret vat grant-vow unseal
+                       #:key
+                       (output-file #f)
+                       (mode #o600)
+                       (owner -1)
+                       (group -1)
+                       (output-port (current-output-port))
+                       (error-port (current-error-port))
+                       (timeout %default-timeout))
+  "Fetch the sealed value of the secret GRANT-VOW, a read-only grant,
+gives access to, using VAT, and open it with the crypto unsealer
+UNSEAL.  Block until the store answers, for at most TIMEOUT seconds.
+
+If OUTPUT-FILE is #f, write the value's exact bytes to OUTPUT-PORT,
+followed by a newline only if OUTPUT-PORT is a terminal, as
+'get-secret' does.  Otherwise, replace OUTPUT-FILE atomically with
+them, creating its missing parent directories.  OUTPUT-FILE gets MODE
+and the user and group IDs OWNER and GROUP, where -1 leaves them
+unchanged, before the value is written.  If anything fails, an existing
+OUTPUT-FILE is left alone.
+
+Return an exit code: 0 if the value was written, and 2 if the request
+failed or timed out, UNSEAL cannot open the value or it is not in the
+format 'set-secret' writes, or OUTPUT-FILE cannot be written."
+  (define (write-value value)
+    (if output-file
+        (write-secret-file output-file value mode owner group)
+        (write-value-to-port value output-port)))
+  (await-request vat
+    (lambda ()
+      (unless-severed grant-vow
+        (lambda ()
+          (<- grant-vow 'get))
+        #:timeout timeout))
+    (lambda (sealed-value)
+      (on (<- unseal sealed-value)
+          (lambda (opened)
+            (write-value (envelope-value opened))
+            0)
+          #:promise? #t))
     #:error-port error-port))
 
 (define* (set-secret vat secrets-store-vow seal unseal secret-name
@@ -245,11 +316,6 @@ of FILE or, when FILE is #f, of everything left in INPUT-PORT.  Raise
     (match (get-bytevector-all port)
       ((? eof-object?) #vu8())
       (bytes bytes)))
-  ;; Opening and reading fail with different messages, but both carry
-  ;; the errno.
-  (define (system-error-reason exception)
-    (match (exception-args exception)
-      ((_subr _message _arguments (errno)) (strerror errno))))
   (if file
       (guard (exception
               ((eq? (exception-kind exception) 'system-error)
@@ -372,6 +438,11 @@ none was given."
             (open-identity options)
           (with-vat vat
             (print-identity seal #:output-port output-port))))))
+    ;; 'fetch' takes a grant, not a store.
+    (("fetch" _)
+     (report-errors
+      (lambda ()
+        (run-fetch options config-file))))
     ((_ #f)
      (format (current-error-port)
              "No store given: pass --store=<sturdyref>.\n")
@@ -382,28 +453,94 @@ none was given."
         (connect-and-run subcommand secrets-store-sref-arg options
                          config-file recipients-file))))))
 
-(define (connect-and-run subcommand secrets-store-sref-arg options
-                         config-file recipients-file)
-  "Run SUBCOMMAND against the store at SECRETS-STORE-SREF-ARG and return
-its exit code."
+;; Return TEXT, from --owner or --group, as a number if it is made only
+;; of ASCII digits, as chown(1) reads it, or #f otherwise.
+(define (numeric-id text)
+  (and (not (string-null? text))
+       (string-every (string->char-set "0123456789") text)
+       (string->number text 10)))
+
+;; Return the user ID for TEXT, from --owner: a number, or the name of a
+;; user of this system.  Raise &unknown-user-error for an unknown name.
+(define (user-id text)
+  (match (numeric-id text)
+    (#f
+     (match (false-if-exception (getpwnam text))
+       (#f (raise-exception (unknown-user-error text)))
+       (entry (passwd:uid entry))))
+    (id id)))
+
+;; Return the group ID for TEXT, from --group: a number, or the name of a
+;; group of this system.  Raise &unknown-group-error for an unknown name.
+(define (group-id text)
+  (match (numeric-id text)
+    (#f
+     (match (false-if-exception (getgrnam text))
+       (#f (raise-exception (unknown-group-error text)))
+       (entry (group:gid entry))))
+    (id id)))
+
+;; Return a vat and a vow for the object at SREF-ARG, a sturdyref string,
+;; enlivened from that vat through a netlayer for its transport,
+;; configured by CONFIG-FILE.
+(define (enliven sref-arg config-file)
   (define vat
     (spawn-vat))
   (define sturdyref
-    (string->ocapn-id secrets-store-sref-arg))
+    (string->ocapn-id sref-arg))
   (define netlayer
     (spawn-netlayer-for vat sturdyref config-file))
   (define mycapn
     (with-vat vat
       (spawn-mycapn netlayer)))
-  (define secrets-store-vow
-    (with-vat vat
-      (<- mycapn 'enliven sturdyref)))
-  (define secret-name (option-ref options '(secret)))
-  (define timeout (option-ref options 'timeout))
-
   (format (current-error-port)
           "Connecting to the store on ~a, this can take a while.\n"
-          secrets-store-sref-arg)
+          sref-arg)
+  (values vat
+          (with-vat vat
+            (<- mycapn 'enliven sturdyref))))
+
+(define (run-fetch options config-file)
+  "Run the 'fetch' subcommand with OPTIONS and return its exit code."
+  (define grant-sref-arg (option-ref options 'grant))
+  (define output-file (option-ref options 'output))
+  (define owner (option-ref options 'owner))
+  (define group (option-ref options 'group))
+  (define mode (option-ref options 'mode))
+  (define (fetch)
+    ;; Check the owner and group before creating an identity or
+    ;; connecting.
+    (define uid (if owner (user-id owner) -1))
+    (define gid (if group (group-id group) -1))
+    (receive (_identity-vat _seal unseal _sealed?)
+        (open-identity options)
+      (receive (vat grant-vow)
+          (enliven grant-sref-arg config-file)
+        (fetch-secret vat grant-vow unseal
+                      #:output-file output-file
+                      #:mode (or mode #o600)
+                      #:owner uid
+                      #:group gid
+                      #:timeout (option-ref options 'timeout)))))
+  (match (list grant-sref-arg output-file (or owner group mode))
+    ((#f _ _)
+     (format (current-error-port)
+             "No grant given: pass --grant=<sturdyref>.\n")
+     2)
+    ((_ #f (not #f))
+     (format (current-error-port)
+             "--owner, --group, and --mode need --output.\n")
+     2)
+    (_ (fetch))))
+
+(define (connect-and-run subcommand secrets-store-sref-arg options
+                         config-file recipients-file)
+  "Run SUBCOMMAND against the store at SECRETS-STORE-SREF-ARG and return
+its exit code."
+  (define secret-name (option-ref options '(secret)))
+  (define timeout (option-ref options 'timeout))
+  (define-values (vat secrets-store-vow)
+    (enliven secrets-store-sref-arg config-file))
   ;; Only 'get' and 'set' need the identity, so the others never create
   ;; one.
   (match subcommand

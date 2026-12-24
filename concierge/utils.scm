@@ -29,19 +29,24 @@
     "Cannot find a state directory: set --state-directory, \
 CONCIERGE_STATE_DIRECTORY, XDG_STATE_HOME, or HOME.")))
 
-(define (mkdir-p directory)
-  "Create DIRECTORY and any missing parents, accessible only to the
-current user."
+(define* (mkdir-p directory #:key (mode #o700))
+  "Create DIRECTORY and any missing parents with MODE, masked by the
+umask.  By default, they are accessible only to the current user.
+Existing directories are left alone."
   (unless (file-exists? directory)
-    (mkdir-p (dirname directory))
-    (mkdir directory #o700)))
+    (mkdir-p (dirname directory) #:mode mode)
+    (mkdir directory mode)))
 
-(define (call-with-atomic-output-file file proc)
-  "Call PROC with a binary output port to a new file, readable only by
-the current user, and replace FILE with it once PROC returns.  The new
-file is created in FILE's directory, so the rename is atomic: readers
-see either the old FILE or the complete new one.  If anything fails,
-delete the new file, leave FILE alone, and raise the exception again."
+(define* (call-with-atomic-output-file file proc
+                                       #:key (mode #o600) (owner -1) (group -1))
+  "Call PROC with a binary output port to a new file and replace FILE with
+it once PROC returns.  The new file is created in FILE's directory, so
+the rename is atomic: readers see either the old FILE or the complete
+new one.  Before PROC writes anything, the new file gets MODE, by
+default readable only by the current user, the user ID OWNER, and the
+group ID GROUP, where -1 leaves them unchanged.  If anything fails,
+delete the new file, leave FILE alone, and raise the exception
+again."
   (define port (mkstemp (string-append file ".XXXXXX") "wb"))
   (define temporary (port-filename port))
   (with-exception-handler
@@ -50,8 +55,11 @@ delete the new file, leave FILE alone, and raise the exception again."
         (false-if-exception (delete-file temporary))
         (raise-exception exception))
     (lambda ()
+      ;; chown can clear the set-user-ID and set-group-ID bits, so chmod
+      ;; comes after it.
+      (chown port owner group)
       ;; POSIX leaves mkstemp's mode unspecified.
-      (chmod port #o600)
+      (chmod port mode)
       (proc port)
       (force-output port)
       (fsync port)
