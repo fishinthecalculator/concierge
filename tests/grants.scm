@@ -66,13 +66,13 @@ and send it MESSAGE with ARGS.  Return the answer."
 (send-to admin-sref "admin-3" 'set "removed" #vu8(5))
 
 (define grant-srefs
-  (send-to admin-sref "admin-4" 'grant "password" "db1"))
+  (send-to admin-sref "admin-4" 'share "password" "db1"))
 
 (define dropped-srefs
-  (send-to admin-sref "admin-5" 'grant "dropped" "db1"))
+  (send-to admin-sref "admin-5" 'share "dropped" "db1"))
 
 (define removed-srefs
-  (send-to admin-sref "admin-6" 'grant "removed" "db1"))
+  (send-to admin-sref "admin-6" 'share "removed" "db1"))
 
 (test-equal "a grant created through the front is fetched by another node"
   #vu8(1 2 3)
@@ -80,11 +80,11 @@ and send it MESSAGE with ARGS.  Return the answer."
 
 (test-equal "granting again returns the same sturdyrefs"
   grant-srefs
-  (send-to admin-sref "admin-7" 'grant "password" "db1"))
+  (send-to admin-sref "admin-7" 'share "password" "db1"))
 
 (test-equal "granting a missing secret returns #f"
   #f
-  (send-to admin-sref "admin-8" 'grant "missing" "db1"))
+  (send-to admin-sref "admin-8" 'share "missing" "db1"))
 
 (test-equal "a grant has no set"
   (list 'failed #vu8(1 2 3))
@@ -99,8 +99,8 @@ and send it MESSAGE with ARGS.  Return the answer."
 
 (test-equal "dropping a grant reports whether it existed"
   '(#t #f)
-  (list (send-to admin-sref "admin-10" 'drop-grant "dropped" "db1")
-        (send-to admin-sref "admin-11" 'drop-grant "dropped" "db1")))
+  (list (send-to admin-sref "admin-10" 'revoke "dropped" "db1")
+        (send-to admin-sref "admin-11" 'revoke "dropped" "db1")))
 
 (test-equal "removing a secret over the front"
   #t

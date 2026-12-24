@@ -14,6 +14,7 @@
   #:use-module (concierge utils)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
+  #:use-module ((srfi srfi-1) #:select (append-map))
   #:export (&invalid-secret-name-error
             invalid-secret-name-error?
             &invalid-grant-label-error
@@ -26,7 +27,7 @@
 (define-concierge-error (invalid-secret-name-error name)
   "Invalid secret name")
 
-;; Raised when asked to grant access under a label that
+;; Raised when asked to share or revoke a grant under a label that
 ;; 'valid-grant-label?' rejects.
 (define-concierge-error (invalid-grant-label-error label)
   "Invalid grant label")
@@ -87,16 +88,21 @@ there was a secret named NAME and #f otherwise.  References to the
 secret handed out earlier keep working.
 'list': Return the names of all secrets as a list of strings, sorted
 with 'string<?'.
-'grant name label': Return a pair of a swiss number and a read-only
+'share name label': Return a pair of a swiss number and a read-only
 '^grant' for NAME, scoped to LABEL, or #f if there is no secret named
 NAME.  The first call for a name and label mints them; later calls
 return the same pair.  Raise &invalid-grant-label-error if
 'valid-grant-label?' rejects LABEL.
-'drop-grant name label': Forget the grant for NAME and LABEL.  Return
-#t if there was one and #f otherwise.  Its swiss number stays
-registered until the daemon restarts.
+'revoke name label': Forget the grant for NAME and LABEL.  Return #t
+if there was one and #f otherwise.  Its swiss number stays registered
+until the daemon restarts.  Raise &invalid-grant-label-error like
+'share'.
 'grants': Return every grant as a list of pairs of a swiss number and a
-'^grant', to register them on startup."
+'^grant', to register them on startup.
+'grant-labels [name]': Without NAME, return every grant as a list of
+lists of a secret name and a label, sorted by name, then label.  With
+NAME, return the labels of NAME's grants, sorted, or #f if there is no
+secret named NAME.  Swiss numbers are never returned."
   (define (grants-of name)
     (or ($ grants 'ref name) (make-ghash)))
   (define (entry->pair entry)
@@ -139,7 +145,7 @@ registered until the daemon restarts.
                         '()
                         ($ secrets 'data))
           string<?))
-   ((grant name label)
+   ((share name label)
     (define secret ($ secrets 'ref name))
     (define labels (grants-of name))
     (unless (valid-grant-label? label)
@@ -148,12 +154,34 @@ registered until the daemon restarts.
       ((#f _) #f)
       ((_ #f) (mint-grant name labels label secret))
       ((_ entry) (entry->pair entry))))
-   ((drop-grant name label)
+   ((revoke name label)
     (define labels (grants-of name))
+    (unless (valid-grant-label? label)
+      (raise-exception (invalid-grant-label-error label)))
     (and (hashmap-ref labels label #f)
          (begin
            ($ grants 'set name (hashmap-remove labels label))
            #t)))
+   ((grant-labels #:optional name)
+    (define (sorted-labels labels)
+      (sort (hashmap-fold (lambda (label _entry labels)
+                            (cons label labels))
+                          '()
+                          labels)
+            string<?))
+    (match name
+      (#f
+       (append-map (lambda (name)
+                     (map (lambda (label) (list name label))
+                          (sorted-labels (grants-of name))))
+                   (sort (hashmap-fold (lambda (name _labels names)
+                                         (cons name names))
+                                       '()
+                                       ($ grants 'data))
+                         string<?)))
+      (_
+       (and ($ secrets 'ref name)
+            (sorted-labels (grants-of name))))))
    ((grants)
     (hashmap-fold (lambda (_name labels pairs)
                     (hashmap-fold (lambda (_label entry pairs)

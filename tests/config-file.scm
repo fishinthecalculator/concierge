@@ -126,18 +126,29 @@
   (load-raises "concierge.scm" "(concierge (netlayers '((uds . 42))))"))
 
 (define (run-client-with-config content)
-  (define options
-    (getopt-config
-     '("concierge" "list"
-       "--store=ocapn://abc.unix-domain-socket/s/xyz?k=t")
-     %configuration))
-  (call-with-config-file "concierge.scm" content
-    (lambda (file)
-      (exit-code-and-errors
-       (lambda (error-port)
-         (with-error-to-port error-port
-           (lambda ()
-             (main "list" options #:config-file file))))))))
+  "Run 'concierge store list' with the configuration file CONTENT, whose
+store file holds the sturdyref of a store on the unix-domain-socket
+netlayer.  Return the exit code and what was printed to stderr."
+  (call-with-temporary-directory
+   (lambda (directory)
+     (define store-file (string-append directory "/admin.sturdyref"))
+     (call-with-output-file store-file
+       (lambda (port)
+         (display "ocapn://abc.unix-domain-socket/s/xyz?k=t\n" port))
+       #:encoding "UTF-8")
+     (call-with-config-file "concierge.scm"
+         (string-append "(define store-file \"" store-file "\")\n"
+                        content)
+       (lambda (file)
+         (exit-code-and-errors
+          (lambda (error-port)
+            (with-error-to-port error-port
+              (lambda ()
+                (main "store" "list"
+                      (getopt-config '("concierge" "store" "list")
+                                     %configuration)
+                      #:config-file file
+                      #:getenv (const #f)))))))))))
 
 (define (match-config-error result text)
   (and (= 2 (car result))
@@ -151,6 +162,7 @@
   (match-config-error
    (run-client-with-config
     "(concierge
+      (store-file store-file)
       (netlayers
        `((uds . ,(uds-config
                   (intro-socket \"/nonexistent/intro.sock\"))))))")
@@ -160,6 +172,17 @@
   (match-config-error
    (run-client-with-config "(concierge")
    "Cannot load the configuration file"))
+
+(test-equal "store-file and preferred-netlayers are validated"
+  '(invalid-setting-error invalid-setting-error invalid-setting-error none)
+  (map (lambda (content)
+         (load-raises "concierge.scm" content))
+       '("(concierge (store-file \"\"))"
+         "(concierge (preferred-netlayers '(iroh iroh)))"
+         "(concierge (preferred-netlayers \"iroh\"))"
+         ;; Georgian, apple (vashli), in the path.
+         "(concierge (store-file \"/etc/ვაშლი/admin.sturdyref\")
+                     (preferred-netlayers '(unix-domain-socket iroh)))")))
 
 (define (load-under-latin-1 file)
   "Load FILE as the client's configuration file while the default port

@@ -33,6 +33,7 @@ SOURCES = concierge/store/main.scm \
           concierge/cli/errors.scm \
           concierge/cli/exec.scm \
           concierge/cli/operations.scm \
+          concierge/cli/store-file.scm \
           concierge/client/errors.scm \
           concierge/netlayer/iroh.scm \
           concierge/crypto/hpke.scm \
@@ -56,6 +57,7 @@ TESTS = tests/store.scm \
         tests/grants.scm \
         tests/client.scm \
         tests/config-file.scm \
+        tests/store-file.scm \
         tests/crypto-sealers.scm \
         tests/identity.scm \
         tests/recipients.scm \

@@ -335,13 +335,13 @@ client writes.\n")
                    #:output-port (open-output-string)
                    #:error-port error-port)))))
 
-;;; The identity subcommand.
+;;; The identity show command.
 
 (define (run-identity . arguments)
-  "Run 'concierge identity ARGUMENTS...'.  Return the exit code, what was
-printed to stdout, and what was printed to stderr."
+  "Run 'concierge identity show ARGUMENTS...'.  Return the exit code, what
+was printed to stdout, and what was printed to stderr."
   (define options
-    (getopt-config-auto (cons* "concierge" "identity" arguments)
+    (getopt-config-auto (cons* "concierge" "identity" "show" arguments)
                         %configuration))
   (define output-port (open-output-string))
   (define error-port (open-output-string))
@@ -350,7 +350,7 @@ printed to stdout, and what was printed to stderr."
       (lambda ()
         (with-error-to-port error-port
           (lambda ()
-            (main "identity" options #:config-file #f))))))
+            (main "identity" "show" options #:config-file #f))))))
   (list code (get-output-string output-port) (get-output-string error-port)))
 
 (test-assert "identity prints the same public key on every run"
@@ -384,16 +384,15 @@ pPu9sQcSaS3qLeOUsUR2AAAABHRlc3QB
   '(2 "" "Give either --identity-directory or --ssh-host-key, not both.\n")
   (run-identity "--identity-directory=/tmp" "--ssh-host-key=/tmp/key"))
 
-(define (parse-arguments subcommand . arguments)
-  "Parse the command line 'concierge SUBCOMMAND --store=x ARGUMENTS...'.
-Return the options, or '(quit (1)) if guile-config rejects the command
-line."
+(define (parse-arguments verb . arguments)
+  "Parse the command line 'concierge secret VERB ARGUMENTS...'.  Return
+the options, or '(quit (1)) if guile-config rejects the command line."
   ;; guile-config reports an invalid argument with (throw 'quit 1).
   (guard (exception
           ((eq? (exception-kind exception) 'quit)
            (list (exception-kind exception) (exception-args exception))))
     (parameterize ((current-error-port (open-output-string)))
-      (getopt-config-auto (cons* "concierge" subcommand "--store=x" arguments)
+      (getopt-config-auto (cons* "concierge" "secret" verb arguments)
                           %configuration))))
 
 (define (parse-set-arguments . arguments)
@@ -402,8 +401,8 @@ line."
 
 (define (parsed-secret-names name)
   "Return the secret name each of get, set, and remove parse from NAME."
-  (map (lambda (subcommand)
-         (option-ref (parse-arguments subcommand name) '(secret)))
+  (map (lambda (verb)
+         (option-ref (parse-arguments verb name) '(secret)))
        '("get" "set" "remove")))
 
 (test-equal "the client rejects a name with a newline"
@@ -491,32 +490,40 @@ from a file that doesn't exist."
   "Cannot read the secret value: /nonexistent/value: No such file or directory."
   (missing-file-error))
 
-(test-equal "fail without --store"
-  '(2 "No store given: pass --store=<sturdyref>.\n")
+(define (run-without-store-file . arguments)
+  "Run 'concierge ARGUMENTS...' with no configuration file and no
+CONCIERGE_STORE_FILE.  Return the exit code and what was printed to
+stderr."
   (exit-code-and-errors
    (lambda (error-port)
      (parameterize ((current-error-port error-port))
-       (parse-options
-        (getopt-config-auto '("concierge" "get" "password")
-                            %configuration))))))
+       (main "secret" "get"
+             (getopt-config-auto (cons "concierge" arguments)
+                                 %configuration)
+             #:config-file #f
+             #:getenv (const #f))))))
 
-(test-equal "fail with an empty --store"
-  '(2 "No store given: pass --store=<sturdyref>.\n")
-  (exit-code-and-errors
-   (lambda (error-port)
-     (parameterize ((current-error-port error-port))
-       (parse-options
-        (getopt-config-auto '("concierge" "get" "--store=" "password")
-                            %configuration))))))
+(test-equal "fail without a store file, or with an empty --store-file"
+  (make-list 2 '(2 "No store file given: pass --store-file=FILE, set \
+CONCIERGE_STORE_FILE, or set store-file in the configuration file.\n"))
+  (list (run-without-store-file "secret" "get" "password")
+        (run-without-store-file "secret" "get" "--store-file=" "password")))
 
-;;; The fetch subcommand.
+(test-equal "a noun without a verb prints its help and exits with 0"
+  0
+  (with-output-to-port (open-output-string)
+    (lambda ()
+      (parse-options (getopt-config-auto '("concierge" "secret")
+                                         %configuration)))))
+
+;;; The grant get command.
 
 (define (grant-sref name label)
   "Grant LABEL read-only access to the secret NAME and return the grant's
 sturdyref."
   (await-promise store-vat
     (lambda ()
-      (match ($ store 'grant name label)
+      (match ($ store 'share name label)
         ((_swiss-num . grant)
          (<- store-mycapn 'register grant 'fake))))))
 
@@ -650,48 +657,55 @@ message."
     ((2 errors expected) (string=? errors expected))
     (_ #f)))
 
-(define (run-fetch-command . arguments)
-  "Run 'concierge fetch ARGUMENTS...' through parse-options.  Return the
-exit code and what was printed to stderr."
+(define (run-grant-get-command . arguments)
+  "Run 'concierge grant get ARGUMENTS...' through parse-options.  Return
+the exit code and what was printed to stderr."
   (exit-code-and-errors
    (lambda (error-port)
      (parameterize ((current-error-port error-port))
        (parse-options
-        (getopt-config-auto (cons* "concierge" "fetch" arguments)
+        (getopt-config-auto (cons* "concierge" "grant" "get" arguments)
                             %configuration))))))
 
-(test-equal "fetch fails without --grant"
-  '(2 "No grant given: pass --grant=<sturdyref>.\n")
-  (run-fetch-command "--output=/tmp/password"))
+(test-equal "grant get requires a grant"
+  '(quit (1))
+  (guard (exception
+          ((eq? (exception-kind exception) 'quit)
+           (list (exception-kind exception) (exception-args exception))))
+    (parameterize ((current-error-port (open-output-string)))
+      (getopt-config-auto '("concierge" "grant" "get" "--output=/tmp/password")
+                          %configuration))))
 
-(test-equal "fetch fails with --owner, --group, or --mode but no --output"
+(test-equal "grant get fails with --owner, --group, or --mode but no --output"
   (make-list 3 '(2 "--owner, --group, and --mode need --output.\n"))
   (map (lambda (option)
-         (run-fetch-command "--grant=ocapn://store.fake/s/x" option))
+         (run-grant-get-command option "ocapn://store.fake/s/x"))
        '("--owner=root" "--group=root" "--mode=400")))
 
-(test-equal "fetch fails for an unknown owner before connecting"
+(test-equal "grant get fails for an unknown owner before connecting"
   ;; Russian, apple (yabloko).
   '(2 "Unknown user: яблоко.\n")
-  (run-fetch-command "--grant=ocapn://store.fake/s/x"
-                     "--output=/tmp/password"
-                     "--owner=яблоко"))
+  (run-grant-get-command "--output=/tmp/password"
+                         "--owner=яблоко"
+                         "ocapn://store.fake/s/x"))
 
-(test-equal "fetch fails for an unknown group before connecting"
+(test-equal "grant get fails for an unknown group before connecting"
   ;; Russian, pear (grusha).
   '(2 "Unknown group: груша.\n")
-  (run-fetch-command "--grant=ocapn://store.fake/s/x"
-                     "--output=/tmp/password"
-                     "--group=груша"))
+  (run-grant-get-command "--output=/tmp/password"
+                         "--group=груша"
+                         "ocapn://store.fake/s/x"))
 
 (test-equal "--mode is read in octal"
   #o440
-  (option-ref (getopt-config-auto '("concierge" "fetch" "--mode=0440")
+  (option-ref (getopt-config-auto '("concierge" "grant" "get" "--mode=0440"
+                                    "ocapn://store.fake/s/x")
                                   %configuration)
               'mode))
 
-;;; The grant and drop-grant subcommands, through a '^store-front' as the
-;;; daemon serves it: its 'grant' returns sturdyref strings.
+;;; The secret share, secret revoke, secret grants, and store grants
+;;; commands, through a '^store-front' as the daemon serves it: its 'share'
+;;; returns sturdyref strings.
 
 (define front-sref
   (await-promise store-vat
@@ -706,27 +720,43 @@ exit code and what was printed to stderr."
     (<- client-mycapn 'enliven front-sref)))
 
 (define (client-grant name label)
-  "Run grant-secret for NAME and LABEL from the client vat.  Return the
+  "Run share-secret for NAME and LABEL from the client vat.  Return the
 exit code, what was printed to the output port, and what was printed to
 the error port."
   (define output (open-output-string))
   (define error-port (open-output-string))
   (define code
-    (grant-secret client-vat (enliven-front) name label
+    (share-secret client-vat (enliven-front) name label
                   #:output-port output
                   #:error-port error-port))
   (list code (get-output-string output) (get-output-string error-port)))
 
-(define (client-drop-grant name label)
-  "Run drop-grant for NAME and LABEL from the client vat.  Return the
+(define (client-revoke name label)
+  "Run revoke-grant for NAME and LABEL from the client vat.  Return the
 exit code and what was printed to the error port."
   (exit-code-and-errors
    (lambda (error-port)
-     (drop-grant client-vat (enliven-front) name label
-                 #:error-port error-port))))
+     (revoke-grant client-vat (enliven-front) name label
+                   #:error-port error-port))))
+
+(define (client-list-grants . name)
+  "Run list-secret-grants for NAME, or list-grants without it, from the
+client vat.  Return the exit code, what was printed to the output port,
+and what was printed to the error port."
+  (define output (open-output-string))
+  (define error-port (open-output-string))
+  (define code
+    (match name
+      (()
+       (list-grants client-vat (enliven-front)
+                    #:output-port output #:error-port error-port))
+      ((name)
+       (list-secret-grants client-vat (enliven-front) name
+                           #:output-port output #:error-port error-port))))
+  (list code (get-output-string output) (get-output-string error-port)))
 
 (define (printed-sturdyrefs output)
-  "Return the lines of OUTPUT, the output of grant-secret."
+  "Return the lines of OUTPUT, the output of share-secret."
   (string-split (string-trim-right output #\newline) #\newline))
 
 (define (grant-and-fetch name label)
@@ -763,30 +793,72 @@ fetch."
   2
   (car (client-grant "password" "")))
 
-(test-equal "drop-grant reports whether the grant existed"
+(test-equal "revoke-grant reports whether the grant existed"
   (list '(0 "")
         ;; Georgian, apple (vashli).
         '(3 "No grant labeled \"ვაშლი\" for the secret \"password\".\n"))
   (begin
     (client-grant "password" "ვაშლი")
-    (list (client-drop-grant "password" "ვაშლი")
-          (client-drop-grant "password" "ვაშლი"))))
+    (list (client-revoke "password" "ვაშლი")
+          (client-revoke "password" "ვაშლი"))))
 
-(test-equal "grant and drop-grant parse a secret and a label in NFC"
+(test-equal "share and revoke parse a secret and a --label in NFC"
   ;; French, peach (pêche): e followed by a combining circumflex
   ;; (U+0302) becomes the precomposed ê.
   (make-list 2 '("password" "pêche"))
-  (map (lambda (subcommand)
+  (map (lambda (verb)
          (define options
-           (parse-arguments subcommand "password" "pe\u0302che"))
-         (list (option-ref options '(secret)) (option-ref options '(label))))
-       '("grant" "drop-grant")))
+           (parse-arguments verb "--label=pe\u0302che" "password"))
+         (list (option-ref options '(secret)) (option-ref options 'label)))
+       '("share" "revoke")))
 
-(test-equal "grant rejects an empty label"
-  '(quit (1))
-  (parse-arguments "grant" "password" ""))
+(test-equal "share and revoke reject an empty label, a control character, or a line separator"
+  (make-list 6 '(quit (1)))
+  (list (parse-arguments "share" "--label=" "password")
+        (parse-arguments "revoke" "--label=" "password")
+        (parse-arguments "share" "--label=db1\tweb1" "password")
+        ;; Georgian, apple (vashli), with a newline.
+        (parse-arguments "revoke" "--label=ვაშლი\n" "password")
+        (parse-arguments "share" "--label=db1\u2028web1" "password")
+        (parse-arguments "revoke" "--label=db1\u2029web1" "password")))
 
-;;; The exec subcommand.
+(test-equal "share and revoke fail without --label before connecting"
+  (make-list 2 '(2 "No label given: pass --label=LABEL.\n"))
+  (map (lambda (verb)
+         (exit-code-and-errors
+          (lambda (error-port)
+            (parameterize ((current-error-port error-port))
+              (main "secret" verb (parse-arguments verb "password")
+                    #:config-file #f
+                    #:getenv (const #f))))))
+       '("share" "revoke")))
+
+(define (grant-listings)
+  "Share a secret with two labels, one non-Latin, and return what
+listing its grants and the store's grants prints, filtered to that
+secret."
+  ;; Georgian, pear (mskhali).
+  (client-set "listed" (string->utf8 "listed"))
+  (client-grant "listed" "მსხალი")
+  (client-grant "listed" "db1")
+  (match (client-list-grants)
+    ((code output errors)
+     (list (client-list-grants "listed")
+           (list code
+                 (filter (lambda (line) (string-prefix? "listed\t" line))
+                         (string-split output #\newline))
+                 errors)))))
+
+(test-equal "secret grants and store grants list labels, sorted"
+  '((0 "db1\nმსხალი\n" "")
+    (0 ("listed\tdb1" "listed\tმსხალი") ""))
+  (grant-listings))
+
+(test-equal "secret grants fails for a missing secret"
+  '(3 "" "No secret named \"missing\".\n")
+  (client-list-grants "missing"))
+
+;;; The grant exec command.
 
 (define (enliven-grant name)
   "Grant the label exec access to the secret NAME and return a vow for
@@ -850,27 +922,30 @@ valid UTF-8."
       (split-exec-command args)
     (list options command)))
 
-(test-equal "exec's command line is split at its first --"
-  '(("concierge" "exec" "--env=A=x")
+(test-equal "grant exec's command line is split at its first --"
+  '(("concierge" "grant" "exec" "--env=A=x")
     ("env" "--" "-i"))
-  (split-command "concierge" "exec" "--env=A=x" "--" "env" "--" "-i"))
+  (split-command "concierge" "grant" "exec" "--env=A=x" "--" "env" "--" "-i"))
 
 (test-equal "a command line without -- has no command"
-  '(("concierge" "exec" "--env=A=x") ())
-  (split-command "concierge" "exec" "--env=A=x"))
+  '(("concierge" "grant" "exec" "--env=A=x") ())
+  (split-command "concierge" "grant" "exec" "--env=A=x"))
 
-(test-equal "other subcommands keep their --"
-  '(("concierge" "get" "--" "password") ())
-  (split-command "concierge" "get" "--" "password"))
+(test-equal "other commands keep their --"
+  (list '(("concierge" "secret" "get" "--" "password") ())
+        '(("concierge" "exec" "--" "true") ()))
+  (list (split-command "concierge" "secret" "get" "--" "password")
+        (split-command "concierge" "exec" "--" "true")))
 
 (define (parse-exec-env . arguments)
-  "Return the --env option 'concierge exec ARGUMENTS...' parses to, or
+  "Return the --env option 'concierge grant exec ARGUMENTS...' parses to, or
 '(quit (1)) if guile-config rejects it."
   (guard (exception
           ((eq? (exception-kind exception) 'quit)
            (list (exception-kind exception) (exception-args exception))))
     (parameterize ((current-error-port (open-output-string)))
-      (option-ref (getopt-config-auto (cons* "concierge" "exec" arguments)
+      (option-ref (getopt-config-auto (cons* "concierge" "grant" "exec"
+                                             arguments)
                                       %configuration)
                   'env))))
 
@@ -890,13 +965,14 @@ valid UTF-8."
                         "--env=A=ocapn://store.fake/s/y")))
 
 (define (run-exec-command arguments command)
-  "Run 'concierge exec ARGUMENTS... -- COMMAND...' through parse-options.
+  "Run 'concierge grant exec ARGUMENTS... -- COMMAND...' through
+parse-options.
 Return the exit code and what was printed to stderr."
   (exit-code-and-errors
    (lambda (error-port)
      (parameterize ((current-error-port error-port))
        (parse-options
-        (getopt-config-auto (cons* "concierge" "exec" arguments)
+        (getopt-config-auto (cons* "concierge" "grant" "exec" arguments)
                             %configuration)
         #:command command)))))
 

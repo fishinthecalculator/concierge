@@ -53,7 +53,7 @@
 ;;; Guix System and Guix Home services that let Shepherd services consume
 ;;; concierge secrets through capabilities.  The configuration only holds
 ;;; references (grant sturdyrefs, variable names, accounts): values live in
-;;; the concierge store and change with 'concierge set'.
+;;; the concierge store and change with 'concierge secret set'.
 ;;;
 ;;; The concierge package is always referenced by store path because its guile-fibers
 ;;; conflicts with the one Shepherd propagates.
@@ -430,7 +430,7 @@ must be declared elsewhere."
               (receive (status output)
                   (run-as account '() '()
                           #$(file-append package "/bin/concierge")
-                          "identity"
+                          "identity" "show"
                           (string-append "--identity-directory=" directory))
                 (match status
                   (0 (string-append account " " (string-trim-right output)))
@@ -471,7 +471,7 @@ identities of services.")
           (list (shepherd-action
                  (name 'recipients)
                  (documentation "Print each account with a concierge
-identity, followed by its public key, to use with 'concierge set
+identity, followed by its public key, to use with 'concierge secret set
 --recipient'.")
                  (procedure
                   #~(lambda (running . arguments)
@@ -524,7 +524,7 @@ prints their public keys.")))
          OPEN_READ
          #$(file-append (home-concierge-configuration-package config)
                         "/bin/concierge")
-         "identity"))
+         "identity" "show"))
       ((@ (ice-9 textual-ports) get-string-all) port)
       (unless (eqv? 0 (status:exit-val ((@ (ice-9 popen) close-pipe) port)))
         (format (current-error-port)
@@ -577,7 +577,7 @@ environment entry ~s")
     (configuration-error* (G_ "concierge-exec-command: no environment \
 variable to set")))
   #~(list #$(file-append package "/bin/concierge")
-          "exec"
+          "grant" "exec"
           #$@(if account
                  (list (string-append "--identity-directory="
                                       (concierge-identity-directory account)))
@@ -689,15 +689,15 @@ must be a non-empty string, got ~s")
                (run-as #$account '#$groups
                        '#$(client-environment netlayer intro-socket)
                        #$(file-append package "/bin/concierge")
-                       "fetch"
+                       "grant" "get"
                        (string-append "--identity-directory="
                                       #$(concierge-identity-directory
                                          account))
-                       (string-append "--grant=" #$grant)
                        (string-append "--output=" #$directory "/"
                                       #$file-name)
                        #$(string-append "--mode="
-                                        (number->string mode 8)))
+                                        (number->string mode 8))
+                       #$grant)
              (exit (eqv? status 0)))))))
   (shepherd-service
    (provision provision)

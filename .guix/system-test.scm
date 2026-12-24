@@ -132,22 +132,25 @@ export CONCIERGE_INTRO_SOCKET=" %default-intro-socket "
 concierge=" (file-append concierge.git "/bin/concierge") "
 herd=/run/current-system/profile/bin/herd
 admin=--identity-directory=/root/admin-identity
-store=$(grep unix-domain-socket /var/lib/concierge/admin.sturdyref)
-iroh_store=$(grep '[.]iroh/' /var/lib/concierge/admin.sturdyref)
+# One store file per netlayer, so each command picks its netlayer without
+# a configuration file.
+grep unix-domain-socket /var/lib/concierge/admin.sturdyref > /root/uds.sturdyref
+grep '[.]iroh/' /var/lib/concierge/admin.sturdyref > /root/iroh.sturdyref
+export CONCIERGE_STORE_FILE=/root/uds.sturdyref
 case $1 in
   set)
-    printf %s \"$2\" | $concierge set --store=\"$store\" $admin '" %secret "'
-    grant=$($concierge grant --store=\"$store\" '" %secret "' " %account ")
+    printf %s \"$2\" | $concierge secret set $admin '" %secret "'
+    grant=$($concierge secret share --label=" %account " '" %secret "')
     printf '%s\\n' \"$grant\" | grep unix-domain-socket > " %grant-file "
     printf '%s\\n' \"$grant\" | grep '[.]iroh/' > " %iroh-grant-file "
     ;;
   get-iroh)
-    $concierge get --store=\"$iroh_store\" $admin '" %secret "'
+    $concierge secret get --store-file=/root/iroh.sturdyref $admin '" %secret "'
     ;;
   wait)
     # Wait until the store answers on the unix-domain-socket netlayer.
     for i in $(seq 60); do
-      if $concierge list --store=\"$store\" > /dev/null 2>&1; then exit 0; fi
+      if $concierge store list > /dev/null 2>&1; then exit 0; fi
       sleep 1
     done
     exit 1
@@ -155,8 +158,8 @@ case $1 in
   enroll)
     recipient=$($herd recipients concierge-identities | sed -n 's/^.*" %account " \\(cpk:[^ ]*\\).*$/\\1/p')
     test -n \"$recipient\"
-    $concierge get --store=\"$store\" $admin '" %secret "' \\
-      | $concierge set --store=\"$store\" $admin --recipient=\"$recipient\" '" %secret "'
+    $concierge secret get $admin '" %secret "' \\
+      | $concierge secret set $admin --recipient=\"$recipient\" '" %secret "'
     ;;
 esac
 "))

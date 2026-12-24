@@ -163,11 +163,18 @@ NFC means that two names that look the same are the same string."
 
 (define (valid-grant-label? label)
   "Return #t if LABEL can label a grant: a non-empty string in Unicode
-normalization form C (NFC), in any script.  Requiring NFC means that two
-labels that look the same are the same string."
+normalization form C (NFC), in any script, with no control character
+(general category Cc, such as a tab or a newline) and no line or
+paragraph separator (Zl, U+2028, and Zp, U+2029).  Requiring NFC means
+that two labels that look the same are the same string, and without
+those characters, labels can be listed one per line.  The client and
+the store both use this procedure."
   (and (string? label)
        (not (string-null? label))
-       (string=? label (string-normalize-nfc label))))
+       (string=? label (string-normalize-nfc label))
+       (not (string-any (lambda (char)
+                          (memq (char-general-category char) '(Cc Zl Zp)))
+                        label))))
 
 ;; As chown(1) reads --owner and --group.
 (define (numeric-id text)

@@ -71,9 +71,9 @@ object the admin sturdyref designates.  It is not persisted: each start
 spawns a new one, with MYCAPN and NETLAYERS.
 
 Methods:
-'get', 'set', 'compare-and-set', 'remove', 'list', and 'drop-grant':
-Forward to STORE.
-'grant name label': Ask STORE for the grant for NAME and LABEL, register
+'get', 'set', 'compare-and-set', 'remove', 'list', 'revoke', and
+'grant-labels': Forward to STORE.
+'share name label': Ask STORE for the grant for NAME and LABEL, register
 it with MYCAPN under the swiss number STORE minted, and return its
 sturdyrefs as strings, one for each netlayer in NETLAYERS.  Return #f
 if there is no secret named NAME."
@@ -92,9 +92,13 @@ if there is no secret named NAME."
     (<- store 'compare-and-set name expected value))
    ((remove name) (<- store 'remove name))
    ((list) (<- store 'list))
-   ((grant name label)
-    (on (<- store 'grant name label) sturdyref-strings #:promise? #t))
-   ((drop-grant name label) (<- store 'drop-grant name label))))
+   ((share name label)
+    (on (<- store 'share name label) sturdyref-strings #:promise? #t))
+   ((revoke name label) (<- store 'revoke name label))
+   ((grant-labels #:optional name)
+    (match name
+      (#f (<- store 'grant-labels))
+      (_ (<- store 'grant-labels name))))))
 
 (define (serve-store mycapn netlayers store swiss-num)
   "Serve STORE through a new '^store-front' registered with MYCAPN, and

@@ -26,6 +26,8 @@
             concierge
             concierge?
             concierge-netlayers
+            concierge-store-file
+            concierge-preferred-netlayers
             concierge-store
             concierge-store?
             concierge-store-netlayers
@@ -101,12 +103,34 @@ VALID? accepts it and raises '&invalid-setting-error' otherwise."
                 (_ #f))
               netlayers)))
 
+;; Return #t if NETLAYERS is a list of distinct symbols, the transports of
+;; sturdyrefs such as 'iroh or 'unix-domain-socket.
+(define (valid-preferred-netlayers? netlayers)
+  (and (list? netlayers)
+       (every symbol? netlayers)
+       (= (length netlayers) (length (delete-duplicates netlayers)))))
+
 (define-record-type* <concierge>
   concierge make-concierge
   concierge?
   (netlayers concierge-netlayers
              (default '())
-             (sanitize (validator 'netlayers valid-netlayers?))))
+             (sanitize (validator 'netlayers valid-netlayers?)))
+  ;; The file holding the store's sturdyrefs, used when neither
+  ;; --store-file nor CONCIERGE_STORE_FILE is given.
+  (store-file concierge-store-file
+              (default #f)
+              (sanitize (validator 'store-file
+                                   (lambda (value)
+                                     (or (not value)
+                                         (and (string? value)
+                                              (not (string-null? value))))))))
+  ;; When the store file has sturdyrefs for several netlayers, the
+  ;; client uses the first netlayer of this list that it finds there.
+  (preferred-netlayers concierge-preferred-netlayers
+                       (default '())
+                       (sanitize (validator 'preferred-netlayers
+                                            valid-preferred-netlayers?))))
 
 (define-record-type* <concierge-store>
   concierge-store make-concierge-store

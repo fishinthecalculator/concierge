@@ -80,16 +80,20 @@ encrypted either.
 @item The admin sturdyref is not.
 Anyone holding the store's sturdyref can list, overwrite, and remove every
 secret, and create grants, although they can only open the values sealed
-for them.
+for them.  So @command{concierge} only reads it from a @dfn{store file},
+given with @option{--store-file}, @env{CONCIERGE_STORE_FILE}, or the
+configuration file, never from the command line, where @command{ps} and
+the shell history would show it.  Keep the store file readable only by
+its owner, like the daemon's @file{admin.sturdyref}.
 
-@item @command{concierge exec} exposes values to the process tree.
+@item @command{concierge grant exec} exposes values to the process tree.
 The values are only in memory, but the owner of the service's process and
 root can read them in @file{/proc/@var{pid}/environ}, and the service's
 child processes inherit them.  A value with a NUL byte or invalid UTF-8
 can't be put in the environment.
 
 @item Secret files are plaintext.
-A file written by @command{concierge fetch --output} holds the value.  Keep
+A file written by @command{concierge grant get --output} holds the value.  Keep
 it in memory, on a tmpfs mounted with @code{noswap} such as
 @code{%concierge-secrets-file-system}: a plain tmpfs can be swapped out.
 
@@ -99,17 +103,18 @@ Losing an identity means losing access to every secret sealed only for it:
 there is no backup command yet.  Losing a service's identity means
 enrolling it again.
 
-@item Dropped grants work until the store restarts.
-@command{concierge drop-grant} forgets a grant, but its sturdyrefs keep
-working until the daemon restarts.  Dropping a grant, or a recipient,
-can't take back what was already read: to cut someone off, rotate the
-secret and seal it without them (@command{concierge set --exact}).
+@item Revoked grants work until the store restarts.
+@command{concierge secret revoke} forgets a grant, but its sturdyrefs keep
+working until the daemon restarts.  Revoking a grant, or dropping a
+recipient, can't take back what was already read: to cut someone off,
+rotate the secret and seal it without them (@command{concierge secret set
+--exact}).
 
 @item Senders are not authenticated.
 Values are sealed with HPKE in base mode, which doesn't authenticate the
 sender.  A grantee colluding with the store, or anyone holding the admin
 sturdyref, could write an envelope that lists an extra recipient, and the
-admin's next @command{concierge set} would keep it.  Fixing this needs
+admin's next @command{concierge secret set} would keep it.  Fixing this needs
 sender authentication, with HPKE's Auth mode or Ed25519 signatures.
 
 @item The unix-domain-socket netlayer is not encrypted.

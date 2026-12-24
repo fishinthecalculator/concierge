@@ -21,8 +21,10 @@
             set-secret
             remove-secret
             list-secrets
-            grant-secret
-            drop-grant))
+            share-secret
+            revoke-grant
+            list-grants
+            list-secret-grants))
 
 (define* (store-request vat vow make-request handle-value
                         #:key error-port timeout)
@@ -226,7 +228,7 @@ out."
     #:error-port error-port
     #:timeout timeout))
 
-(define* (grant-secret vat secrets-store-vow secret-name label
+(define* (share-secret vat secrets-store-vow secret-name label
                        #:key
                        (output-port (current-output-port))
                        (error-port (current-error-port))
@@ -242,7 +244,7 @@ secret named SECRET-NAME, and 2 if the request failed or timed out, for
 example because the store rejected LABEL."
   (store-request vat secrets-store-vow
     (lambda ()
-      (<- secrets-store-vow 'grant secret-name label))
+      (<- secrets-store-vow 'share secret-name label))
     (lambda (sturdyrefs)
       (match sturdyrefs
         (#f (no-secret error-port secret-name))
@@ -254,19 +256,19 @@ example because the store rejected LABEL."
     #:error-port error-port
     #:timeout timeout))
 
-(define* (drop-grant vat secrets-store-vow secret-name label
-                     #:key
-                     (error-port (current-error-port))
-                     (timeout %default-timeout))
-  "Drop the grant for SECRET-NAME scoped to LABEL from SECRETS-STORE-VOW,
+(define* (revoke-grant vat secrets-store-vow secret-name label
+                       #:key
+                       (error-port (current-error-port))
+                       (timeout %default-timeout))
+  "Revoke the grant for SECRET-NAME scoped to LABEL from SECRETS-STORE-VOW,
 using VAT.  Its sturdyrefs keep working until the store restarts.  Block
 until there is an answer, for at most TIMEOUT seconds.
 
-Return an exit code: 0 if the grant was dropped, 3 if there was no such
+Return an exit code: 0 if the grant was revoked, 3 if there was no such
 grant, and 2 if the request failed or timed out."
   (store-request vat secrets-store-vow
     (lambda ()
-      (<- secrets-store-vow 'drop-grant secret-name label))
+      (<- secrets-store-vow 'revoke secret-name label))
     (lambda (dropped?)
       (if dropped?
           0
@@ -296,5 +298,55 @@ none, and 2 if the request failed or timed out."
                   (format output-port "~a\n" name))
                 names)
       0)
+    #:error-port error-port
+    #:timeout timeout))
+
+(define* (list-grants vat secrets-store-vow
+                      #:key
+                      (output-port (current-output-port))
+                      (error-port (current-error-port))
+                      (timeout %default-timeout))
+  "Print every grant of SECRETS-STORE-VOW, using VAT, to OUTPUT-PORT, one
+per line: the secret's name, a tab, and the grant's label, sorted by
+name, then label.  Print nothing if there are none.  Block until there
+is an answer, for at most TIMEOUT seconds.
+
+Return an exit code: 0 if the grants were listed, even if there are
+none, and 2 if the request failed or timed out."
+  (store-request vat secrets-store-vow
+    (lambda ()
+      (<- secrets-store-vow 'grant-labels))
+    (lambda (grants)
+      (for-each (match-lambda
+                  ((name label)
+                   (format output-port "~a\t~a\n" name label)))
+                grants)
+      0)
+    #:error-port error-port
+    #:timeout timeout))
+
+(define* (list-secret-grants vat secrets-store-vow secret-name
+                             #:key
+                             (output-port (current-output-port))
+                             (error-port (current-error-port))
+                             (timeout %default-timeout))
+  "Print the labels of SECRET-NAME's grants in SECRETS-STORE-VOW, using
+VAT, to OUTPUT-PORT, one per line and sorted.  Print nothing if there
+are none.  Block until there is an answer, for at most TIMEOUT seconds.
+
+Return an exit code: 0 if the labels were listed, even if there are
+none, 3 if there is no secret named SECRET-NAME, and 2 if the request
+failed or timed out."
+  (store-request vat secrets-store-vow
+    (lambda ()
+      (<- secrets-store-vow 'grant-labels secret-name))
+    (lambda (labels)
+      (match labels
+        (#f (no-secret error-port secret-name))
+        (_
+         (for-each (lambda (label)
+                     (format output-port "~a\n" label))
+                   labels)
+         0)))
     #:error-port error-port
     #:timeout timeout))

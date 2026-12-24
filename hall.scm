@@ -54,7 +54,8 @@
                (directory "cli"
                           ((scheme-file "errors")
                            (scheme-file "exec")
-                           (scheme-file "operations")))
+                           (scheme-file "operations")
+                           (scheme-file "store-file")))
                (directory "client" ((scheme-file "errors")))
                (directory "netlayer" ((scheme-file "iroh")))
                (directory "crypto" ((scheme-file "hpke")))
@@ -80,6 +81,7 @@
                     (scheme-file "grants")
                     (scheme-file "client")
                     (scheme-file "config-file")
+                    (scheme-file "store-file")
                     (scheme-file "crypto-sealers")
                     (scheme-file "identity")
                     (scheme-file "recipients")

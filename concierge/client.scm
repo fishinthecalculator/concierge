@@ -24,6 +24,8 @@
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-9)
   #:export (%default-timeout
+            %client-transports
+            sturdyref-transport
             spawn-connection
             enliven-all
             unless-severed
@@ -55,8 +57,8 @@
 ;; the store and the answer to its request, together.
 (define %default-timeout 60)
 
-;; Return the transport of STURDYREF, such as 'iroh.
 (define (sturdyref-transport sturdyref)
+  "Return the transport of STURDYREF, such as 'iroh."
   (ocapn-peer-transport (ocapn-sturdyref-peer sturdyref)))
 
 ;; Return a thunk that spawns, in the vat it is called from, a new
@@ -83,6 +85,17 @@
     ($ netlayer 'add-server sock)
     netlayer))
 
+;; Each transport the client has a netlayer for, mapped to a procedure
+;; that takes the configuration file and returns a spawner.
+(define %spawner-makers
+  `((iroh . ,(lambda (_config-file) (iroh-netlayer-spawner)))
+    (unix-domain-socket . ,unix-domain-socket-netlayer-spawner)))
+
+(define %client-transports
+  ;; The transports, such as 'iroh, of the sturdyrefs the client can
+  ;; enliven.
+  (map car %spawner-makers))
+
 ;; Return a list of thunks, one for each transport of STURDYREFS, that
 ;; spawn a netlayer for it in the vat they are called from.  Connecting
 ;; to an intro server blocks and can fail, so it happens here, where an
@@ -91,12 +104,10 @@
 ;; netlayer for.
 (define (netlayer-spawners sturdyrefs config-file)
   (map (lambda (sturdyref)
-         (match (sturdyref-transport sturdyref)
-           ('iroh (iroh-netlayer-spawner))
-           ('unix-domain-socket
-            (unix-domain-socket-netlayer-spawner config-file))
-           (transport
-            (raise-exception (unsupported-transport-error transport)))))
+         (define transport (sturdyref-transport sturdyref))
+         (match (assq-ref %spawner-makers transport)
+           (#f (raise-exception (unsupported-transport-error transport)))
+           (make-spawner (make-spawner config-file))))
        (delete-duplicates sturdyrefs
                           (lambda (a b)
                             (eq? (sturdyref-transport a)

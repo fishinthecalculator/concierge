@@ -12,6 +12,7 @@
   #:use-module (concierge main errors)
   #:use-module (concierge cli exec)
   #:use-module (concierge cli operations)
+  #:use-module (concierge cli store-file)
   #:use-module ((concierge utils) #:select (group-id user-id))
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
@@ -33,39 +34,38 @@
            2))
     (thunk)))
 
-(define* (main subcommand options
+(define* (main noun verb options
                #:key
                (config-file (config-file-location 'concierge))
                (recipients-file (config-file-location 'concierge-recipients))
-               (command '()))
-  "Run SUBCOMMAND with OPTIONS and return its exit code.  CONFIG-FILE is
-the configuration file and RECIPIENTS-FILE the recipients file, or #f
-for none.  COMMAND is the program and arguments 'exec' runs, the list
-of strings after \"--\" on its command line.  Return 2 without
-connecting if SUBCOMMAND needs a store and none was given."
-  (define secrets-store-sref-arg (option-ref options 'store))
+               (command '())
+               (getenv getenv))
+  "Run the command NOUN VERB, such as \"secret\" \"get\", with OPTIONS
+and return its exit code.  CONFIG-FILE is the configuration file and
+RECIPIENTS-FILE the recipients file, or #f for none.  COMMAND is the
+program and arguments 'grant exec' runs, the list of strings after
+\"--\" on its command line.  GETENV looks up CONCIERGE_STORE_FILE; tests
+can mock it.  Return 2 without connecting if the command needs a store
+and no store file is given."
   (report-errors
    (lambda ()
-     (match (list subcommand secrets-store-sref-arg)
-       (("identity" _)
+     (match (list noun verb)
+       (("identity" "show")
         (print-identity (open-identity options)))
-       ;; 'fetch' takes a grant, not a store.
-       (("fetch" _)
-        (run-fetch options config-file))
-       ;; 'exec' takes grants, not a store.
-       (("exec" _)
+       (("grant" "get")
+        (run-grant-get options config-file))
+       (("grant" "exec")
         (run-exec options command config-file))
-       ((_ #f)
-        (format (current-error-port)
-                "No store given: pass --store=<sturdyref>.\n")
-        2)
+       (((or "store" "secret") _)
+        (connect-and-run noun verb options config-file recipients-file
+                         getenv))
        (_
-        (connect-and-run subcommand secrets-store-sref-arg options
-                         config-file recipients-file))))))
+        (raise-exception (unknown-subcommand-error
+                          (string-append noun " " verb))))))))
 
-;; Return a vat and a list of vows for the objects at SREF-ARGS,
-;; sturdyref strings, enlivened from that vat over one connection (see
-;; 'enliven-all'), configured by CONFIG-FILE.
+;; Return a vat and a list of vows for the objects at SREF-ARGS, the
+;; sturdyref strings of grants, enlivened from that vat over one
+;; connection (see 'enliven-all'), configured by CONFIG-FILE.
 (define (enliven-sref-args sref-args config-file)
   (define sturdyrefs (map string->ocapn-id sref-args))
   (for-each (lambda (sref-arg)
@@ -75,17 +75,36 @@ connecting if SUBCOMMAND needs a store and none was given."
             (delete-duplicates sref-args))
   (enliven-all sturdyrefs #:config-file config-file))
 
-;; Return a vat and a vow for the object at SREF-ARG, a sturdyref string,
-;; enlivened from that vat through a netlayer for its transport,
-;; configured by CONFIG-FILE.
-(define (enliven sref-arg config-file)
+;; Return the sturdyref of the store, from the store file given by
+;; OPTIONS, GETENV, or CONFIG-FILE, which is only loaded if needed.
+;; Raise &no-store-file-error if there is none.
+(define (store-sturdyref options config-file getenv)
+  (define (configuration)
+    (load-config-file 'concierge config-file))
+  (define file
+    (store-file-location (option-ref options 'store-file) configuration
+                         #:getenv getenv))
+  (match file
+    (#f (raise-exception (no-store-file-error)))
+    (_
+     (choose-sturdyref file (read-store-file file)
+                       (lambda ()
+                         (concierge-preferred-netlayers (configuration)))))))
+
+;; Return a vat and a vow for the store at STURDYREF, enlivened from that
+;; vat, configured by CONFIG-FILE.  The sturdyref is the capability to
+;; administer the store, so only its transport is printed.
+(define (enliven-store sturdyref config-file)
+  (format (current-error-port)
+          "Connecting to the store over ~a, this can take a while.\n"
+          (sturdyref-transport sturdyref))
   (receive (vat vows)
-      (enliven-sref-args (list sref-arg) config-file)
+      (enliven-all (list sturdyref) #:config-file config-file)
     (values vat (car vows))))
 
-(define (run-fetch options config-file)
-  "Run the 'fetch' subcommand with OPTIONS and return its exit code."
-  (define grant-sref-arg (option-ref options 'grant))
+(define (run-grant-get options config-file)
+  "Run 'grant get' with OPTIONS and return its exit code."
+  (define grant-sref-arg (option-ref options '(grant)))
   (define output-file (option-ref options 'output))
   (define owner (option-ref options 'owner))
   (define group (option-ref options 'group))
@@ -96,27 +115,24 @@ connecting if SUBCOMMAND needs a store and none was given."
     (define uid (if owner (user-id owner) -1))
     (define gid (if group (group-id group) -1))
     (define unseal (identity-unseal (open-identity options)))
-    (receive (vat grant-vow)
-        (enliven grant-sref-arg config-file)
-      (fetch-secret vat grant-vow unseal
+    (receive (vat grant-vows)
+        (enliven-sref-args (list grant-sref-arg) config-file)
+      (fetch-secret vat (car grant-vows) unseal
                     #:output-file output-file
                     #:mode (or mode #o600)
                     #:owner uid
                     #:group gid
                     #:timeout (option-ref options 'timeout))))
-  (match (list grant-sref-arg output-file (or owner group mode))
-    ((#f _ _)
-     (format (current-error-port)
-             "No grant given: pass --grant=<sturdyref>.\n")
-     2)
-    ((_ #f (not #f))
+  ;; guile-config requires the grant argument.
+  (match (list output-file (or owner group mode))
+    ((#f (not #f))
      (format (current-error-port)
              "--owner, --group, and --mode need --output.\n")
      2)
     (_ (fetch))))
 
 (define (run-exec options command config-file)
-  "Run the 'exec' subcommand with OPTIONS and COMMAND, the program and its
+  "Run 'grant exec' with OPTIONS and COMMAND, the program and its
 arguments.  Return 2 if anything fails; on success, never return."
   (define variables (option-ref options 'env))
   (define (exec program arguments)
@@ -146,15 +162,17 @@ arguments.  Return 2 if anything fails; on success, never return."
     ((_ (program . arguments))
      (exec program arguments))))
 
-(define (connect-and-run subcommand secrets-store-sref-arg options
-                         config-file recipients-file)
-  "Run SUBCOMMAND against the store at SECRETS-STORE-SREF-ARG and return
-its exit code."
+(define (connect-and-run noun verb options config-file recipients-file
+                         getenv)
+  "Run the command NOUN VERB against the store given by the store file
+and return its exit code."
   (define secret-name (option-ref options '(secret)))
+  (define label (option-ref options 'label))
   (define timeout (option-ref options 'timeout))
-  (define-values (vat secrets-store-vow)
-    (enliven secrets-store-sref-arg config-file))
-  (define (run-set)
+  (define (connect)
+    (enliven-store (store-sturdyref options config-file getenv)
+                   config-file))
+  (define (run-set vat secrets-store-vow)
     (define identity (open-identity options))
     (define recipients
       (resolve-recipients (option-ref options 'recipient) recipients-file))
@@ -165,28 +183,41 @@ its exit code."
                 #:recipients recipients
                 #:exact? (option-ref options 'exact)
                 #:timeout timeout))
+  (define (run operation)
+    (receive (vat secrets-store-vow)
+        (connect)
+      (operation vat secrets-store-vow)))
   ;; Only 'get' and 'set' need the identity, so the others never create
   ;; one.
-  (match subcommand
-    ("get"
-     (get-secret vat secrets-store-vow
-                 (identity-unseal (open-identity options))
-                 secret-name
-                 #:timeout timeout))
-    ("set"
-     (run-set))
-    ("remove"
-     (remove-secret vat secrets-store-vow secret-name
-                    #:timeout timeout))
-    ("list"
-     (list-secrets vat secrets-store-vow #:timeout timeout))
-    ("grant"
-     (grant-secret vat secrets-store-vow secret-name
-                   (option-ref options '(label))
-                   #:timeout timeout))
-    ("drop-grant"
-     (drop-grant vat secrets-store-vow secret-name
-                 (option-ref options '(label))
-                 #:timeout timeout))
+  (match (list noun verb label)
+    (("secret" (or "share" "revoke") #f)
+     (format (current-error-port) "No label given: pass --label=LABEL.\n")
+     2)
+    (("store" "list" _)
+     (run (lambda (vat vow)
+            (list-secrets vat vow #:timeout timeout))))
+    (("store" "grants" _)
+     (run (lambda (vat vow)
+            (list-grants vat vow #:timeout timeout))))
+    (("secret" "get" _)
+     (run (lambda (vat vow)
+            (get-secret vat vow (identity-unseal (open-identity options))
+                        secret-name
+                        #:timeout timeout))))
+    (("secret" "set" _)
+     (run run-set))
+    (("secret" "remove" _)
+     (run (lambda (vat vow)
+            (remove-secret vat vow secret-name #:timeout timeout))))
+    (("secret" "share" _)
+     (run (lambda (vat vow)
+            (share-secret vat vow secret-name label #:timeout timeout))))
+    (("secret" "revoke" _)
+     (run (lambda (vat vow)
+            (revoke-grant vat vow secret-name label #:timeout timeout))))
+    (("secret" "grants" _)
+     (run (lambda (vat vow)
+            (list-secret-grants vat vow secret-name #:timeout timeout))))
     (_
-     (raise-exception (unknown-subcommand-error subcommand)))))
+     (raise-exception (unknown-subcommand-error
+                       (string-append noun " " verb))))))

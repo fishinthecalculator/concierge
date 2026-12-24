@@ -66,13 +66,16 @@ make GUILE_AUTO_COMPILE=0
 %install
 %make_install
 rm -f %{buildroot}%{_infodir}/dir
+# Ship the HTML manual with %%doc, in the distribution's documentation
+# directory
+rm -r %{buildroot}%{_datadir}/doc/%{name}/concierge.html
 
 %check
 make GUILE_AUTO_COMPILE=0 check
 
 %files
 %license COPYING
-%doc README.org
+%doc README.org doc/concierge.html
 %{_bindir}/concierge
 %{_bindir}/concierge-store
 %{_datadir}/guile/site/3.0/concierge/

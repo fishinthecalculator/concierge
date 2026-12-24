@@ -109,10 +109,10 @@ resolve, as if the store never answered, adding one to COUNTER, a
 (send-to admin-sref 'set "other" (sealed "other"))
 
 (define grant-sref
-  (string->ocapn-id (car (send-to admin-sref 'grant "db/password" "app"))))
+  (string->ocapn-id (car (send-to admin-sref 'share "db/password" "app"))))
 
 (define other-grant-sref
-  (string->ocapn-id (car (send-to admin-sref 'grant "other" "app"))))
+  (string->ocapn-id (car (send-to admin-sref 'share "other" "app"))))
 
 (define reader-vat (spawn-vat #:name 'reader))
 

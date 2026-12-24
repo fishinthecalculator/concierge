@@ -223,13 +223,13 @@ and the result for the missing name."
   (receive (vat store) (spawn-memory-store-vat)
     (with-vat vat
       ($ store 'set "password" "secret")
-      (match (list ($ store 'grant "password" "db1")
-                   ($ store 'grant "password" "db1"))
+      (match (list ($ store 'share "password" "db1")
+                   ($ store 'share "password" "db1"))
         (((and first (swiss-num . _)) again)
          (list (equal? first again)
                (and (bytevector? swiss-num)
                     (= 32 (bytevector-length swiss-num)))
-               ($ store 'grant "missing" "db1")))))))
+               ($ store 'share "missing" "db1")))))))
 
 (test-equal "grant is idempotent and #f for a missing name"
   '(#t #t #f)
@@ -241,7 +241,7 @@ it 'set fails."
   (receive (vat store) (spawn-memory-store-vat)
     (with-vat vat
       ($ store 'set "password" "secret")
-      (match ($ store 'grant "password" "db1")
+      (match ($ store 'share "password" "db1")
         ((_ . grant)
          (define before ($ grant 'get))
          ($ store 'set "password" "new")
@@ -254,23 +254,32 @@ it 'set fails."
   '("secret" "new" failed)
   (grant-follows-sets))
 
-(define (rejected-labels labels)
-  "Return the labels in LABELS that 'grant' rejects with
-&invalid-grant-label-error."
+(define* (rejected-labels labels #:optional (method 'share))
+  "Return the labels in LABELS that METHOD, 'share or 'revoke, rejects
+with &invalid-grant-label-error."
   (receive (vat store) (spawn-memory-store-vat)
     (with-vat vat
       ($ store 'set "password" "secret")
       (filter (lambda (label)
                 (guard (exception ((invalid-grant-label-error? exception) #t))
-                  ($ store 'grant "password" label)
+                  ($ store method "password" label)
                   #f))
               labels))))
 
-(test-equal "grant rejects labels that are empty, not strings, or not NFC"
-  (list "" 'db1 #f "pe\u0302che")       ; French peach, decomposed ê (NFD)
-  (rejected-labels (list "" 'db1 #f "pe\u0302che")))
+(define %invalid-labels
+  (list "" 'db1 #f
+        "pe\u0302che"                   ; French peach, decomposed ê (NFD)
+        "db1\tweb1" "db1\nweb1" "db1\x7f" "db1\x85" "db1\u2028web1"
+        "db1\u2029web1"
+        ;; Georgian, apple (vashli), with a carriage return.
+        "ვაშლი\r"))
 
-(test-equal "grant accepts labels in any script"
+(test-equal "share and revoke reject labels that are empty, not strings, not NFC, or have control characters or line separators"
+  (list %invalid-labels %invalid-labels)
+  (list (rejected-labels %invalid-labels)
+        (rejected-labels %invalid-labels 'revoke)))
+
+(test-equal "share accepts labels in any script"
   '()
   (rejected-labels '("ვაშლი"            ; Georgian, apple (vashli)
                      "苹果 香蕉"          ; Chinese, apple banana (pingguo
@@ -278,22 +287,22 @@ it 'set fails."
                      "яблоко"           ; Russian, apple (yabloko)
                      "تفاح")))          ; Arabic, apple (tuffah)
 
-(define (drop-grant-results)
-  "Grant two labels, drop one twice.  Return what each drop returned and
-how many grants are left."
+(define (revoke-results)
+  "Share two labels, revoke one twice.  Return what each revoke returned
+and how many grants are left."
   (receive (vat store) (spawn-memory-store-vat)
     (with-vat vat
       ($ store 'set "password" "secret")
-      ($ store 'grant "password" "db1")
-      ($ store 'grant "password" "web1")
-      (list ($ store 'drop-grant "password" "db1")
-            ($ store 'drop-grant "password" "db1")
-            ($ store 'drop-grant "missing" "db1")
+      ($ store 'share "password" "db1")
+      ($ store 'share "password" "web1")
+      (list ($ store 'revoke "password" "db1")
+            ($ store 'revoke "password" "db1")
+            ($ store 'revoke "missing" "db1")
             (length ($ store 'grants))))))
 
-(test-equal "drop-grant reports whether the grant existed"
+(test-equal "revoke reports whether the grant existed"
   '(#t #f #f 1)
-  (drop-grant-results))
+  (revoke-results))
 
 (define (remove-drops-grants)
   "Grant a secret, remove it, and set it again.  Return the grants left
@@ -301,12 +310,12 @@ after the removal and whether a new grant gets a new swiss number."
   (receive (vat store) (spawn-memory-store-vat)
     (with-vat vat
       ($ store 'set "password" "secret")
-      (match ($ store 'grant "password" "db1")
+      (match ($ store 'share "password" "db1")
         ((old-swiss-num . _)
          ($ store 'remove "password")
          (define left ($ store 'grants))
          ($ store 'set "password" "secret")
-         (match ($ store 'grant "password" "db1")
+         (match ($ store 'share "password" "db1")
            ((new-swiss-num . _)
             (list left (equal? old-swiss-num new-swiss-num)))))))))
 
@@ -316,7 +325,7 @@ after the removal and whether a new grant gets a new swiss number."
 
 (define (grants-after-restart)
   "Grant a secret, restart the store from a Bloblin store, and return
-whether 'grants and 'grant still give the same swiss number, and what
+whether 'grants and 'share still give the same swiss number, and what
 the restored grant reads."
   (call-with-temporary-directory
    (lambda (directory)
@@ -325,7 +334,7 @@ the restored grant reads."
          (with-vat vat
            ($ store 'set "ვაშლი/მსხალი" "secret") ; Georgian, apple/pear
                                                   ; (vashli/mskhali)
-           (car ($ store 'grant "ვაშლი/მსხალი" "苹果"))))) ; Chinese, apple
+           (car ($ store 'share "ვაშლი/მსხალი" "苹果"))))) ; Chinese, apple
                                                          ; (pingguo)
      (receive (vat store) (spawn-store-vat directory)
        (with-vat vat
@@ -333,7 +342,7 @@ the restored grant reads."
            (((restored-swiss-num . grant))
             (list (equal? swiss-num restored-swiss-num)
                   (equal? swiss-num
-                          (car ($ store 'grant "ვაშლი/მსხალი" "苹果")))
+                          (car ($ store 'share "ვაშლი/მსხალი" "苹果")))
                   ($ grant 'get)))))))))
 
 (test-equal "grants survive a restart"
