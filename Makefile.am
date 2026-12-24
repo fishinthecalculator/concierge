@@ -29,6 +29,7 @@ SOURCES = concierge/errors.scm \
           concierge/daemon/netlayers.scm \
           concierge/daemon/main.scm \
           concierge/daemon/config.scm \
+          concierge/main/errors.scm \
           concierge/main.scm \
           concierge/actors.scm \
           concierge/await.scm \

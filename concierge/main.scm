@@ -5,21 +5,16 @@
 (define-module (concierge main)
   #:use-module (config)
   #:use-module (goblins)
+  #:use-module ((goblins actor-lib timers) #:select ((timeout . timeout-vow)))
   #:use-module (goblins ocapn netlayer libp2p)
   #:use-module (goblins ocapn captp)
   #:use-module ((goblins ocapn captp-types) #:select (captp-session-severed?))
   #:use-module (goblins ocapn ids)
-  #:use-module (concierge errors)
   #:use-module (concierge await)
+  #:use-module (concierge main errors)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
-  #:export (&unknown-subcommand-error
-            unknown-subcommand-error?
-            unknown-subcommand-error-subcommand
-            &libp2p-daemon-unreachable-error
-            libp2p-daemon-unreachable-error?
-            &store-connection-severed-error
-            store-connection-severed-error?
+  #:export (%default-timeout
             spawn-libp2p-netlayer
             get-secret
             set-secret
@@ -27,43 +22,9 @@
             list-secrets
             main))
 
-;; Raised when asked to run a subcommand the client does not know.
-(define-exception-type &unknown-subcommand-error &concierge-error
-  make-unknown-subcommand-error
-  unknown-subcommand-error?
-  (subcommand unknown-subcommand-error-subcommand))
-
-(define (unknown-subcommand-error subcommand)
-  (make-exception
-   (make-unknown-subcommand-error subcommand)
-   (make-exception-with-message "Unknown subcommand")
-   (make-exception-with-irritants (list subcommand))))
-
-;; Raised when the client cannot connect to the libp2p daemon's control
-;; socket, for example because the daemon is not running.
-(define-exception-type &libp2p-daemon-unreachable-error &concierge-error
-  make-libp2p-daemon-unreachable-error
-  libp2p-daemon-unreachable-error?)
-
-(define (libp2p-daemon-unreachable-error reason)
-  (make-exception
-   (make-libp2p-daemon-unreachable-error)
-   (make-exception-with-message "Cannot reach the libp2p daemon")
-   (make-exception-with-irritants (list reason))))
-
-;; Raised when the CapTP session to the store severs before a request
-;; gets its answer.
-(define-exception-type &store-connection-severed-error &concierge-error
-  make-store-connection-severed-error
-  store-connection-severed-error?)
-
-(define* (store-connection-severed-error #:optional reason)
-  "Return a &store-connection-severed-error.  REASON, if given, is the
-reason CapTP gave for the severance."
-  (make-exception
-   (make-store-connection-severed-error)
-   (make-exception-with-message "Connection to the store was severed")
-   (make-exception-with-irritants (if reason (list reason) '()))))
+;; How many seconds the client waits, by default, for the connection to
+;; the store and the answer to its request, together.
+(define %default-timeout 60)
 
 (define (connect-error? exception)
   "Return #t if EXCEPTION was raised by a failed connect(2) call."
@@ -95,14 +56,21 @@ turn makes the vat print a backtrace."
      (raise-exception exception))
     (netlayer netlayer)))
 
-(define (unless-severed secrets-store-vow make-request)
+(define* (unless-severed secrets-store-vow make-request
+                         #:key (timeout %default-timeout))
   "Call MAKE-REQUEST, a thunk returning a promise for a request to
 SECRETS-STORE-VOW, and return a promise that settles like it.  If the
 CapTP session to the store severs first, break the returned promise
-with &store-connection-severed-error instead.  This is supposed to be
-called inside a vat."
+with &store-connection-severed-error instead.  If neither happens
+within TIMEOUT seconds, counted from this call, break it with
+&store-timeout-error.  This is supposed to be called inside a vat."
   (define-values (answer-vow answer-resolver)
     (spawn-promise-and-resolver))
+  ;; SECRETS-STORE-VOW is still unresolved while the client connects, so
+  ;; this one deadline covers the connection and the request.
+  (on (timeout-vow timeout)
+      (lambda (_)
+        (<-np answer-resolver 'break (store-timeout-error timeout))))
   (on secrets-store-vow
       (lambda (secrets-store)
         (on-sever secrets-store
@@ -127,17 +95,20 @@ called inside a vat."
 (define* (get-secret vat secrets-store-vow secret-name
                      #:key
                      (output-port (current-output-port))
-                     (error-port (current-error-port)))
+                     (error-port (current-error-port))
+                     (timeout %default-timeout))
   "Fetch the value of SECRET-NAME from SECRETS-STORE-VOW, using VAT, and
-print it to OUTPUT-PORT.  Block until there is an answer.
+print it to OUTPUT-PORT.  Block until there is an answer, for at most
+TIMEOUT seconds.
 
 Return an exit code: 0 if the secret was found, 1 if there is no secret
-named SECRET-NAME, and 2 if the request failed."
+named SECRET-NAME, and 2 if the request failed or timed out."
   (await-request vat
     (lambda ()
       (unless-severed secrets-store-vow
         (lambda ()
-          (<- (<- secrets-store-vow 'get secret-name) 'get))))
+          (<- (<- secrets-store-vow 'get secret-name) 'get))
+        #:timeout timeout))
     (lambda (secret-value)
       (if secret-value
           (begin
@@ -149,32 +120,39 @@ named SECRET-NAME, and 2 if the request failed."
     #:error-port error-port))
 
 (define* (set-secret vat secrets-store-vow secret-name secret-value
-                     #:key (error-port (current-error-port)))
+                     #:key
+                     (error-port (current-error-port))
+                     (timeout %default-timeout))
   "Set SECRET-NAME to SECRET-VALUE in SECRETS-STORE-VOW, using VAT.
-Block until there is an answer.
+Block until there is an answer, for at most TIMEOUT seconds.
 
 Return an exit code: 0 if the secret was set and 2 if the request
-failed."
+failed or timed out."
   (await-request vat
     (lambda ()
       (unless-severed secrets-store-vow
         (lambda ()
-          (<- secrets-store-vow 'set secret-name secret-value))))
+          (<- secrets-store-vow 'set secret-name secret-value))
+        #:timeout timeout))
     (lambda (_) 0)
     #:error-port error-port))
 
 (define* (remove-secret vat secrets-store-vow secret-name
-                        #:key (error-port (current-error-port)))
+                        #:key
+                        (error-port (current-error-port))
+                        (timeout %default-timeout))
   "Remove SECRET-NAME from SECRETS-STORE-VOW, using VAT.  Block until
-there is an answer.
+there is an answer, for at most TIMEOUT seconds.
 
 Return an exit code: 0 if the secret was removed, 1 if there is no
-secret named SECRET-NAME, and 2 if the request failed."
+secret named SECRET-NAME, and 2 if the request failed or timed
+out."
   (await-request vat
     (lambda ()
       (unless-severed secrets-store-vow
         (lambda ()
-          (<- secrets-store-vow 'remove secret-name))))
+          (<- secrets-store-vow 'remove secret-name))
+        #:timeout timeout))
     (lambda (removed?)
       (if removed?
           0
@@ -186,18 +164,20 @@ secret named SECRET-NAME, and 2 if the request failed."
 (define* (list-secrets vat secrets-store-vow
                        #:key
                        (output-port (current-output-port))
-                       (error-port (current-error-port)))
+                       (error-port (current-error-port))
+                       (timeout %default-timeout))
   "Print the names of all secrets in SECRETS-STORE-VOW, using VAT, to
 OUTPUT-PORT, one per line and sorted.  Print nothing if there are none.
-Block until there is an answer.
+Block until there is an answer, for at most TIMEOUT seconds.
 
 Return an exit code: 0 if the names were listed, even if there are
-none, and 2 if the request failed."
+none, and 2 if the request failed or timed out."
   (await-request vat
     (lambda ()
       (unless-severed secrets-store-vow
         (lambda ()
-          (<- secrets-store-vow 'list))))
+          (<- secrets-store-vow 'list))
+        #:timeout timeout))
     (lambda (names)
       (for-each (lambda (name)
                   (format output-port "~a\n" name))
@@ -239,19 +219,22 @@ its exit code.  Return 2 if the libp2p daemon cannot be reached."
     (with-vat vat
       (<- mycapn 'enliven (string->ocapn-id secrets-store-sref-arg))))
   (define secret-name (option-ref options '(secret)))
+  (define timeout (option-ref options 'timeout))
 
   (format (current-error-port)
           "Connecting to the store on ~a, this can take a while.\n"
           secrets-store-sref-arg)
   (match subcommand
     ("get"
-     (get-secret vat secrets-store-vow secret-name))
+     (get-secret vat secrets-store-vow secret-name #:timeout timeout))
     ("set"
      (set-secret vat secrets-store-vow secret-name
-                 (option-ref options '(value))))
+                 (option-ref options '(value))
+                 #:timeout timeout))
     ("remove"
-     (remove-secret vat secrets-store-vow secret-name))
+     (remove-secret vat secrets-store-vow secret-name
+                    #:timeout timeout))
     ("list"
-     (list-secrets vat secrets-store-vow))
+     (list-secrets vat secrets-store-vow #:timeout timeout))
     (_
      (raise-exception (unknown-subcommand-error subcommand)))))

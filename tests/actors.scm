@@ -12,9 +12,19 @@
   #:use-module (concierge actors)
   #:use-module (concierge await)
   #:use-module (concierge daemon main)
-  #:export (^stub-netlayer
+  #:use-module (ice-9 receive)
+  #:export (^unresponsive-store
+            ^stub-netlayer
             make-node
             register-twice))
+
+(define (^unresponsive-store _bcom)
+  "A store that never answers: every message gets a promise that nothing
+resolves."
+  (lambda _
+    (receive (vow _resolver)
+        (spawn-promise-and-resolver)
+      vow)))
 
 ;; mycapn holds at most one netlayer per name, so tests that need several
 ;; netlayers in one mycapn use this instead.

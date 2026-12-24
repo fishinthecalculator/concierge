@@ -9,6 +9,7 @@
   #:use-module (concierge await)
   #:use-module (concierge config)
   #:use-module (concierge main)
+  #:use-module (concierge main errors)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 receive)
   #:use-module (srfi srfi-64)

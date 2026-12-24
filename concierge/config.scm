@@ -32,12 +32,22 @@
       (example "ocapn://QmaF3aMLKJwLMNjiiKTiCiSG7zo4QVBYY4QhnuWR3bXvy9.libp2p/s/zu-WX43PsmLLSm4UFC7koQkfo9415nP1wRji6Ot8ukw")
       (default #f)
       (synopsis "The URL for the daemon component.")
-      (description "The sturdyref to the daemon actor codified as an OCAPN URL."))))
+      (description "The sturdyref to the daemon actor codified as an OCAPN URL."))
+     (setting
+      (name 'timeout)
+      (handler (lambda (value)
+                 (or (string->number value) value)))
+      (test (lambda (value)
+              (and (real? value) (positive? value) (finite? value))))
+      (example "60")
+      (default %default-timeout)
+      (synopsis "Seconds to wait for the store.")
+      (description "How many seconds to wait for the connection to the store and the answer to the request, together, before giving up."))))
    (subcommands
     (list
      (configuration
       (name 'get)
-      (wanted '((keywords . (daemon))))
+      (wanted '((keywords . (daemon timeout))))
       (arguments
        (list
         (argument
@@ -46,7 +56,7 @@
       (synopsis "Configuration for the get sub-command."))
      (configuration
       (name 'set)
-      (wanted '((keywords . (daemon))))
+      (wanted '((keywords . (daemon timeout))))
       (arguments
        (list
         (argument
@@ -58,7 +68,7 @@
       (synopsis "Configuration for the set sub-command."))
      (configuration
       (name 'remove)
-      (wanted '((keywords . (daemon))))
+      (wanted '((keywords . (daemon timeout))))
       (arguments
        (list
         (argument
@@ -67,7 +77,7 @@
       (synopsis "Configuration for the remove sub-command."))
      (configuration
       (name 'list)
-      (wanted '((keywords . (daemon))))
+      (wanted '((keywords . (daemon timeout))))
       (synopsis "Configuration for the list sub-command."))))
    (parser sexp-parser)
    (copyright %copyright)

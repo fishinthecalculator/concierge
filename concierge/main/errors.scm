@@ -1,0 +1,76 @@
+;;; SPDX-License-Identifier: AGPL-3.0-or-later
+;;; Copyright © 2026 SUSE LLC
+
+(define-module (concierge main errors)
+  #:use-module (concierge errors)
+  #:use-module (ice-9 exceptions)
+  #:export (&unknown-subcommand-error
+            unknown-subcommand-error?
+            unknown-subcommand-error-subcommand
+            unknown-subcommand-error
+            &libp2p-daemon-unreachable-error
+            libp2p-daemon-unreachable-error?
+            libp2p-daemon-unreachable-error
+            &store-connection-severed-error
+            store-connection-severed-error?
+            store-connection-severed-error
+            &store-timeout-error
+            store-timeout-error?
+            store-timeout-error-seconds
+            store-timeout-error))
+
+;;; Exception types raised by the client in (concierge main).
+
+;; Raised when asked to run a subcommand the client does not know.
+(define-exception-type &unknown-subcommand-error &concierge-error
+  make-unknown-subcommand-error
+  unknown-subcommand-error?
+  (subcommand unknown-subcommand-error-subcommand))
+
+(define (unknown-subcommand-error subcommand)
+  (make-exception
+   (make-unknown-subcommand-error subcommand)
+   (make-exception-with-message "Unknown subcommand")
+   (make-exception-with-irritants (list subcommand))))
+
+;; Raised when the client cannot connect to the libp2p daemon's control
+;; socket, for example because the daemon is not running.
+(define-exception-type &libp2p-daemon-unreachable-error &concierge-error
+  make-libp2p-daemon-unreachable-error
+  libp2p-daemon-unreachable-error?)
+
+(define (libp2p-daemon-unreachable-error reason)
+  (make-exception
+   (make-libp2p-daemon-unreachable-error)
+   (make-exception-with-message "Cannot reach the libp2p daemon")
+   (make-exception-with-irritants (list reason))))
+
+;; Raised when the CapTP session to the store severs before a request
+;; gets its answer.
+(define-exception-type &store-connection-severed-error &concierge-error
+  make-store-connection-severed-error
+  store-connection-severed-error?)
+
+(define* (store-connection-severed-error #:optional reason)
+  "Return a &store-connection-severed-error.  REASON, if given, is the
+reason CapTP gave for the severance."
+  (make-exception
+   (make-store-connection-severed-error)
+   (make-exception-with-message "Connection to the store was severed")
+   (make-exception-with-irritants (if reason (list reason) '()))))
+
+;; Raised when the connection to the store and the answer to a request
+;; take longer than the client is willing to wait.
+(define-exception-type &store-timeout-error &concierge-error
+  make-store-timeout-error
+  store-timeout-error?
+  (seconds store-timeout-error-seconds))
+
+(define (store-timeout-error seconds)
+  "Return a &store-timeout-error for a request that got no answer within
+SECONDS."
+  (make-exception
+   (make-store-timeout-error seconds)
+   (make-exception-with-message "Timed out waiting for the store")
+   (make-exception-with-irritants
+    (list (format #f "~a seconds" seconds)))))

@@ -48,6 +48,7 @@
                  ((scheme-file "main")
                   (scheme-file "config")
                   (scheme-file "netlayers")))
+               (directory "main" ((scheme-file "errors")))
                (scheme-file "errors")
                (scheme-file "main")
                (scheme-file "actors")
