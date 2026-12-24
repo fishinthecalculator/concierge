@@ -66,8 +66,19 @@
 
 (test-equal "CONCIERGE_INTRO_SOCKET wins over XDG_RUNTIME_DIR"
   "/env.sock"
-  (intro-socket-file #:getenv (environment '(("CONCIERGE_INTRO_SOCKET" . "/env.sock")
+  (intro-socket-file #:config-value ""
+                     #:getenv (environment '(("CONCIERGE_INTRO_SOCKET" . "/env.sock")
                                              ("XDG_RUNTIME_DIR" . "/run")))))
+
+(test-equal "CONCIERGE_INTRO_SOCKET wins over the configuration file"
+  "/env.sock"
+  (intro-socket-file #:config-value "/config.sock"
+                     #:getenv (environment '(("CONCIERGE_INTRO_SOCKET" . "/env.sock")))))
+
+(test-equal "the configuration file wins over XDG_RUNTIME_DIR"
+  "/config.sock"
+  (intro-socket-file #:config-value "/config.sock"
+                     #:getenv (environment '(("XDG_RUNTIME_DIR" . "/run")))))
 
 (test-equal "the default intro socket is under XDG_RUNTIME_DIR"
   "/run/concierge/intro.sock"

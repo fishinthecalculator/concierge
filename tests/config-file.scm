@@ -1,0 +1,162 @@
+;;; SPDX-License-Identifier: AGPL-3.0-or-later
+;;; Copyright © 2026 SUSE LLC
+
+(define-module (tests config-file)
+  #:use-module (config)
+  #:use-module ((concierge config) #:select (%configuration))
+  #:use-module (concierge config-file)
+  #:use-module (concierge main)
+  #:use-module (ice-9 exceptions)
+  #:use-module (srfi srfi-64)
+  #:use-module (tests utils))
+
+(test-begin "config-file")
+
+(define (call-with-config-file name content proc)
+  (call-with-temporary-directory
+   (lambda (directory)
+     (define file (string-append directory "/" name))
+     (call-with-output-file file
+       (lambda (port)
+         (display content port)))
+     (proc file))))
+
+(define (raised-predicate thunk)
+  (guard (exception
+          ((config-file-error? exception) 'config-file-error)
+          ((invalid-setting-error? exception) 'invalid-setting-error))
+    (thunk)
+    'none))
+
+(define (load-raises name content)
+  (call-with-config-file name content
+    (lambda (file)
+      (raised-predicate (lambda () (load-config-file 'concierge file))))))
+
+(define (existing files)
+  (lambda (file)
+    (and (member file files) #t)))
+
+(define %scheme-configuration
+  "(concierge
+    (netlayers
+     `((uds . ,(uds-config
+                (intro-socket \"/run/intro.sock\"))))))")
+
+(define %wisp-configuration
+  "concierge
+  netlayers
+    list
+      cons 'uds
+        uds-config
+          intro-socket \"/run/intro.sock\"
+")
+
+(test-equal "the configuration file is under XDG_CONFIG_HOME"
+  "/xdg/concierge/concierge.scm"
+  (config-file-location 'concierge
+   #:getenv (environment '(("XDG_CONFIG_HOME" . "/xdg")
+                           ("HOME" . "/home/user")))
+   #:file-exists? (existing '("/xdg/concierge/concierge.scm"))))
+
+(test-equal "without XDG_CONFIG_HOME, the configuration file is under HOME"
+  "/home/user/.config/concierge/concierge.scm"
+  (config-file-location 'concierge
+   #:getenv (environment '(("XDG_CONFIG_HOME" . "")
+                           ("HOME" . "/home/user")))
+   #:file-exists? (existing '("/home/user/.config/concierge/concierge.scm"))))
+
+(test-equal "a Wisp configuration file is used when there is no Scheme one"
+  "/xdg/concierge/concierge.w"
+  (config-file-location 'concierge
+   #:getenv (environment '(("XDG_CONFIG_HOME" . "/xdg")))
+   #:file-exists? (existing '("/xdg/concierge/concierge.w"))))
+
+(test-equal "the Scheme configuration file wins over the Wisp one"
+  "/xdg/concierge/concierge.scm"
+  (config-file-location 'concierge
+   #:getenv (environment '(("XDG_CONFIG_HOME" . "/xdg")))
+   #:file-exists? (existing '("/xdg/concierge/concierge.w"
+                              "/xdg/concierge/concierge.scm"))))
+
+(test-equal "a malformed configuration file raises &config-file-error"
+  'config-file-error
+  (load-raises "concierge.scm" "(concierge"))
+
+(test-equal "a file that returns no configuration raises &config-file-error"
+  'config-file-error
+  (load-raises "concierge.scm" "42"))
+
+(test-equal "an empty configuration file raises &config-file-error"
+  'config-file-error
+  (load-raises "concierge.scm" ""))
+
+(test-equal "a bad intro socket raises &invalid-setting-error"
+  'invalid-setting-error
+  (load-raises "concierge.scm"
+               "(uds-config (intro-socket 42))"))
+
+(define (store-load-raises content)
+  (call-with-config-file "concierge-store.scm" content
+    (lambda (file)
+      (raised-predicate
+       (lambda () (load-config-file 'concierge-store file))))))
+
+(test-equal "the store rejects the client's record"
+  'config-file-error
+  (store-load-raises "(concierge)"))
+
+(test-equal "the client rejects the store's record"
+  'config-file-error
+  (load-raises "concierge.scm" "(concierge-store)"))
+
+(test-equal "netlayers that are not an alist raise &invalid-setting-error"
+  'invalid-setting-error
+  (load-raises "concierge.scm" "(concierge (netlayers \"uds\"))"))
+
+(test-equal "an unknown netlayer raises &invalid-setting-error"
+  'invalid-setting-error
+  (load-raises "concierge.scm"
+               "(concierge (netlayers `((carrier-pigeon . ,(uds-config)))))"))
+
+(test-equal "a netlayer with the wrong record raises &invalid-setting-error"
+  'invalid-setting-error
+  (load-raises "concierge.scm" "(concierge (netlayers '((uds . 42))))"))
+
+(define (run-client-with-config content)
+  (define options
+    (getopt-config
+     '("concierge" "list"
+       "--store=ocapn://abc.unix-domain-socket/s/xyz?k=t")
+     %configuration))
+  (call-with-config-file "concierge.scm" content
+    (lambda (file)
+      (exit-code-and-errors
+       (lambda (error-port)
+         (with-error-to-port error-port
+           (lambda ()
+             (main "list" options #:config-file file))))))))
+
+(define (match-config-error result text)
+  (and (= 2 (car result))
+       (string-contains (cadr result) text)
+       #t))
+
+;; CONCIERGE_INTRO_SOCKET wins over the configuration file.
+(when (getenv "CONCIERGE_INTRO_SOCKET")
+  (test-skip 1))
+(test-assert "the client uses the intro socket from the configuration file"
+  (match-config-error
+   (run-client-with-config
+    "(concierge
+      (netlayers
+       `((uds . ,(uds-config
+                  (intro-socket \"/nonexistent/intro.sock\"))))))")
+   "Cannot reach the intro server: /nonexistent/intro.sock"))
+
+(test-assert "the client reports a malformed configuration file"
+  (match-config-error
+   (run-client-with-config "(concierge")
+   "Cannot load the configuration file"))
+
+(test-end "config-file")

@@ -29,11 +29,12 @@ connect(2) refused for REASON."
    (make-exception-with-message "Cannot reach the intro server")
    (make-exception-with-irritants (list file reason))))
 
-(define* (intro-socket-file #:key (getenv getenv) fallback-directory)
+(define* (intro-socket-file #:key config-value (getenv getenv)
+                            fallback-directory)
   "Return the file the intro server listens on.
 
 Use the first non-empty value among the CONCIERGE_INTRO_SOCKET
-environment variable and
+environment variable, CONFIG-VALUE (from the configuration file), and
 $XDG_RUNTIME_DIR/concierge/intro.sock.  Fall back to intro.sock in
 FALLBACK-DIRECTORY or, if it is #f, in the directory 'state-directory'
 picks.
@@ -45,11 +46,13 @@ be used in tests to mock an environment."
                    "/intro.sock"))
   (match (map non-empty
               (list (getenv "CONCIERGE_INTRO_SOCKET")
+                    config-value
                     (getenv "XDG_RUNTIME_DIR")))
-    (((? string? file) _) file)
-    ((#f (? string? runtime-directory))
+    (((? string? file) _ _) file)
+    ((#f (? string? file) _) file)
+    ((#f #f (? string? runtime-directory))
      (string-append runtime-directory "/concierge/intro.sock"))
-    ((#f #f) (fallback))))
+    ((#f #f #f) (fallback))))
 
 (define (connect-intro-server file)
   "Return a socket connected to the intro server listening on FILE.

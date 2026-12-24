@@ -14,4 +14,9 @@
     (channel-introduction
      (version 0)
      (commit "f260da13666cd41ae3202270784e61e062a3999c")
-     (signer "8D10 60B9 6BB8 292E 829B  7249 AED4 1CC1 93B7 01E2"))))))
+     (signer "8D10 60B9 6BB8 292E 829B  7249 AED4 1CC1 93B7 01E2"))))
+  ;; XXX: guix-records has no .guix-authorizations yet, so it cannot have
+  ;; a channel introduction and is not authenticated.
+  (channel
+   (name guix-records)
+   (url "https://codeberg.org/fishinthecalculator/guix-records.git"))))

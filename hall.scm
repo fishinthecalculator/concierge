@@ -55,6 +55,7 @@
                (scheme-file "actors")
                (scheme-file "await")
                (scheme-file "utils")
+               (scheme-file "config-file")
                (scheme-file "unix-domain-socket")
                (scheme-file "config")
                (scheme-file "hconfig")
@@ -62,7 +63,8 @@
          (tests ((directory
                    "tests"
                    ((scheme-file "store")
-                    (scheme-file "end-to-end")))))
+                    (scheme-file "end-to-end")
+                    (scheme-file "config-file")))))
          (programs
            ((directory
               "scripts"

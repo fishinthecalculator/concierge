@@ -13,6 +13,7 @@
                 #:prefix license:)
   #:use-module (guix packages)
   #:use-module (guix utils)
+  #:use-module (guix-lib-guix-records)
   #:use-module (srfi srfi-1))
 
 (define %source-dir
@@ -91,12 +92,15 @@
           automake
           pkg-config
           texinfo))
-   (inputs (list guile-3.0))
+   (inputs (list guile-3.0-latest))
    (propagated-inputs
-    (list guile-config guile-goblins))
-   (synopsis "")
-   (description "")
-   (home-page "")
+    (list guile-config guile-goblins guix-lib-guix-records.git))
+   (synopsis "Secrets store built on Spritely Goblins")
+   (description "Concierge is a secrets store built on Spritely Goblins.  The
+@command{concierge-store} program keeps secrets in persistent actors, and
+the @command{concierge} client gets, sets, lists, and removes them remotely
+over OCapN.")
+   (home-page "https://codeberg.org/fishinthecalculator/concierge")
    (license license:agpl3+)))
 
 concierge.git

@@ -16,6 +16,7 @@
   #:use-module (ice-9 match)
   #:use-module (concierge actors)
   #:use-module (concierge await)
+  #:use-module (concierge config-file)
   #:use-module (concierge store intro-server)
   #:use-module (concierge store netlayers)
   #:use-module (concierge unix-domain-socket)
@@ -89,11 +90,15 @@ INTRO-SOCKET, and report on ERROR-PORT if the netlayer loses it."
 
 (define* (main #:optional cli-state-directory
                #:key max-bloblin-files (netlayers '(libp2p))
+               (config-file (config-file-location 'concierge-store))
                (output-port (current-output-port)))
   "Host the secrets store on NETLAYERS, a non-empty list of names from
 'supported-netlayers', keeping its state in the directory chosen by
 'state-directory' from CLI-STATE-DIRECTORY.  Keep at most
 MAX-BLOBLIN-FILES state files per vat, or all of them if it is #f.
+CONFIG-FILE is the configuration file, or #f for none.  It is read only
+when NETLAYERS includes unix-domain-socket, for the intro socket (see
+'intro-socket-file').
 
 The secrets live in their own vat with sleepy actors, so idle secrets
 stay on disk.  The network vat keeps the store's swiss number, the
@@ -114,7 +119,11 @@ netlayers' identities, and the libp2p netlayer."
   (define-values (network-vat libp2p-netlayer swiss-num identities)
     (spawn-network-vat (store-in "network")))
   (define intro-socket
-    (intro-socket-file #:fallback-directory directory))
+    (and (memq 'unix-domain-socket netlayers)
+         (intro-socket-file
+          #:config-value (configured-intro-socket
+                          (load-config-file 'concierge-store config-file))
+          #:fallback-directory directory)))
   (for-each
    (lambda (sref)
      (format output-port "Connect to: ~a\n" (ocapn-id->string sref)))

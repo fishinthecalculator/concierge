@@ -35,12 +35,14 @@ SOURCES = concierge/store/main.scm \
           concierge/actors.scm \
           concierge/await.scm \
           concierge/utils.scm \
+          concierge/config-file.scm \
           concierge/unix-domain-socket.scm \
           concierge/config.scm \
           concierge/hconfig.scm
 
 TESTS = tests/store.scm \
-        tests/end-to-end.scm
+        tests/end-to-end.scm \
+        tests/config-file.scm
 
 TEST_EXTENSIONS = .scm
 SCM_LOG_DRIVER =                                \

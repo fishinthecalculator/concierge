@@ -12,6 +12,7 @@
   #:use-module ((goblins ocapn captp-types) #:select (captp-session-severed?))
   #:use-module (goblins ocapn ids)
   #:use-module (concierge await)
+  #:use-module (concierge config-file)
   #:use-module (concierge errors)
   #:use-module (concierge main errors)
   #:use-module (concierge unix-domain-socket)
@@ -61,15 +62,20 @@ persisted: an intro server cannot register the same peer twice."
     ($ netlayer 'add-server sock)
     netlayer))
 
-(define (spawn-netlayer-for vat sturdyref)
-  "Spawn, in VAT, a netlayer that can reach STURDYREF, and return it.
-Raise &unsupported-transport-error if the client has no netlayer for
-its transport."
+(define (spawn-netlayer-for vat sturdyref config-file)
+  "Spawn, in VAT, a netlayer that can reach STURDYREF configured by the
+CONFIG-FILE, and return it.  Raise
+&unsupported-transport-error if the client has no netlayer for its
+transport."
   (match (ocapn-peer-transport (ocapn-sturdyref-peer sturdyref))
     ('libp2p
      (spawn-libp2p-netlayer vat))
     ('unix-domain-socket
-     (spawn-unix-domain-socket-netlayer vat (intro-socket-file)))
+     (spawn-unix-domain-socket-netlayer
+      vat
+      (intro-socket-file
+       #:config-value (configured-intro-socket
+                       (load-config-file 'concierge config-file)))))
     (transport
      (raise-exception (unsupported-transport-error transport)))))
 
@@ -202,35 +208,40 @@ none, and 2 if the request failed or timed out."
       0)
     #:error-port error-port))
 
-(define (main subcommand options)
-  "Run SUBCOMMAND with OPTIONS and return its exit code.  Return 2
-without connecting if no store was given."
+(define* (main subcommand options
+               #:key (config-file (config-file-location 'concierge)))
+  "Run SUBCOMMAND with OPTIONS and return its exit code.  CONFIG-FILE is
+the configuration file, or #f for none.  Return 2 without connecting if
+no store was given."
   (define secrets-store-sref-arg (option-ref options 'store))
   (if secrets-store-sref-arg
-      (run-subcommand subcommand secrets-store-sref-arg options)
+      (run-subcommand subcommand secrets-store-sref-arg options config-file)
       (begin
         (format (current-error-port)
                 "No store given: pass --store=<sturdyref>.\n")
         2)))
 
-(define (run-subcommand subcommand secrets-store-sref-arg options)
+(define (run-subcommand subcommand secrets-store-sref-arg options
+                        config-file)
   "Run SUBCOMMAND against the store at SECRETS-STORE-SREF-ARG and return
 its exit code.  Return 2 if a concierge error, such as an unreachable
-libp2p daemon or intro server, prevents connecting."
+libp2p daemon or intro server or a broken CONFIG-FILE, prevents
+connecting."
   (guard (exception
           ((concierge-error? exception)
            (format (current-error-port) "~a\n"
                    (describe-exception exception))
            2))
-    (connect-and-run subcommand secrets-store-sref-arg options)))
+    (connect-and-run subcommand secrets-store-sref-arg options config-file)))
 
-(define (connect-and-run subcommand secrets-store-sref-arg options)
+(define (connect-and-run subcommand secrets-store-sref-arg options
+                         config-file)
   (define vat
     (spawn-vat))
   (define sturdyref
     (string->ocapn-id secrets-store-sref-arg))
   (define netlayer
-    (spawn-netlayer-for vat sturdyref))
+    (spawn-netlayer-for vat sturdyref config-file))
   (define mycapn
     (with-vat vat
       (spawn-mycapn netlayer)))
