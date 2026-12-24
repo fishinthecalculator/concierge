@@ -30,6 +30,8 @@
             envelope
             envelope-value
             envelope-recipients
+            unseal-value
+            read-grant
             ^grant-reader
             open-grant
             grant?
@@ -195,6 +197,25 @@ the sealed value, so the store never learns them and cannot add one."
      recipients)
     (_ (raise-exception (invalid-envelope-error)))))
 
+(define (unseal-value unseal sealed-value)
+  "Return a promise for the value in SEALED-VALUE, an envelope sealed by
+the concierge command line, opened with the crypto unsealer UNSEAL.  It
+breaks with &unseal-error or &invalid-envelope-error."
+  (on (<- unseal sealed-value) envelope-value #:promise? #t))
+
+(define* (read-grant vow unseal #:key (timeout %default-timeout))
+  "Return a promise for the value of the secret VOW, a vow for a
+read-only grant, gives access to, opened with UNSEAL (see
+'unseal-value').  The request gets TIMEOUT seconds (see
+'unless-severed').  This is supposed to be called inside a vat."
+  (on (unless-severed vow
+        (lambda ()
+          (<- vow 'get))
+        #:timeout timeout)
+      (lambda (sealed-value)
+        (unseal-value unseal sealed-value))
+      #:promise? #t))
+
 ;; Return #t if EXCEPTION, from a request, means the connection to the
 ;; store is gone or doesn't answer, so a new one could do better.
 ;; Goblins breaks a promise already resolved to a remote object with a
@@ -234,16 +255,8 @@ command line writes."
     (define vow (connect sturdyref))
     ($ connection vow)
     vow)
-  (define (read-value vow)
-    (on (unless-severed vow
-          (lambda ()
-            (<- vow 'get))
-          #:timeout timeout)
-        (lambda (sealed-value)
-          (on (<- unseal sealed-value) envelope-value #:promise? #t))
-        #:promise? #t))
   (define (attempt vow retry?)
-    (on (read-value vow)
+    (on (read-grant vow unseal #:timeout timeout)
         (lambda (value) value)
         #:catch
         (lambda (exception)

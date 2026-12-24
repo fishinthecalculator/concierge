@@ -40,6 +40,18 @@
             exec-environment
             main))
 
+(define* (store-request vat vow make-request handle-value
+                        #:key error-port timeout)
+  (await-request vat
+    (lambda ()
+      (unless-severed vow make-request #:timeout timeout))
+    handle-value
+    #:error-port error-port))
+
+(define (no-secret error-port secret-name)
+  (format error-port "No secret named ~s.\n" secret-name)
+  3)
+
 ;; Write VALUE, a bytevector, to OUTPUT-PORT.  A newline follows only if
 ;; OUTPUT-PORT is a terminal: it keeps the shell prompt off the value, but
 ;; a file or a pipe gets the exact bytes.
@@ -63,23 +75,19 @@ Return an exit code: 0 if the secret was found, 3 if there is no secret
 named SECRET-NAME, and 2 if the request failed or timed out, or UNSEAL
 cannot open the value or it is not in the format 'set-secret'
 writes."
-  (await-request vat
+  (store-request vat secrets-store-vow
     (lambda ()
-      (unless-severed secrets-store-vow
-        (lambda ()
-          (<- (<- secrets-store-vow 'get secret-name) 'get))
-        #:timeout timeout))
+      (<- (<- secrets-store-vow 'get secret-name) 'get))
     (lambda (sealed-value)
       (if sealed-value
-          (on (<- unseal sealed-value)
-              (lambda (opened)
-                (write-value-to-port (envelope-value opened) output-port)
+          (on (unseal-value unseal sealed-value)
+              (lambda (value)
+                (write-value-to-port value output-port)
                 0)
               #:promise? #t)
-          (begin
-            (format error-port "No secret named ~s.\n" secret-name)
-            3)))
-    #:error-port error-port))
+          (no-secret error-port secret-name)))
+    #:error-port error-port
+    #:timeout timeout))
 
 ;; Return the system's description of the failure in EXCEPTION, a
 ;; 'system-error', such as "No such file or directory".  Opening, reading,
@@ -133,16 +141,10 @@ format 'set-secret' writes, or OUTPUT-FILE cannot be written."
         (write-value-to-port value output-port)))
   (await-request vat
     (lambda ()
-      (unless-severed grant-vow
-        (lambda ()
-          (<- grant-vow 'get))
-        #:timeout timeout))
-    (lambda (sealed-value)
-      (on (<- unseal sealed-value)
-          (lambda (opened)
-            (write-value (envelope-value opened))
-            0)
-          #:promise? #t))
+      (read-grant grant-vow unseal #:timeout timeout))
+    (lambda (value)
+      (write-value value)
+      0)
     #:error-port error-port))
 
 (define* (set-secret vat secrets-store-vow seal unseal secret-name
@@ -194,23 +196,21 @@ secret changed meanwhile."
                 set?)
               #:promise? #t))
         #:promise? #t))
-  (await-request vat
+  (store-request vat secrets-store-vow
     (lambda ()
-      (unless-severed secrets-store-vow
-        (lambda ()
-          (on (current-sealed-value)
-              (lambda (sealed-value)
-                (if sealed-value
-                    (on (<- unseal sealed-value)
-                        (lambda (opened)
-                          (write-value sealed-value
-                                       (envelope-recipients opened)))
-                        #:promise? #t)
-                    (write-value #f '())))
-              #:promise? #t))
-        #:timeout timeout))
+      (on (current-sealed-value)
+          (lambda (sealed-value)
+            (if sealed-value
+                (on (<- unseal sealed-value)
+                    (lambda (opened)
+                      (write-value sealed-value
+                                   (envelope-recipients opened)))
+                    #:promise? #t)
+                (write-value #f '())))
+          #:promise? #t))
     (lambda (_) 0)
-    #:error-port error-port))
+    #:error-port error-port
+    #:timeout timeout))
 
 (define* (read-secret-value #:optional file
                             #:key (input-port (current-input-port)))
@@ -239,19 +239,15 @@ there is an answer, for at most TIMEOUT seconds.
 Return an exit code: 0 if the secret was removed, 3 if there is no
 secret named SECRET-NAME, and 2 if the request failed or timed
 out."
-  (await-request vat
+  (store-request vat secrets-store-vow
     (lambda ()
-      (unless-severed secrets-store-vow
-        (lambda ()
-          (<- secrets-store-vow 'remove secret-name))
-        #:timeout timeout))
+      (<- secrets-store-vow 'remove secret-name))
     (lambda (removed?)
       (if removed?
           0
-          (begin
-            (format error-port "No secret named ~s.\n" secret-name)
-            3)))
-    #:error-port error-port))
+          (no-secret error-port secret-name)))
+    #:error-port error-port
+    #:timeout timeout))
 
 (define* (grant-secret vat secrets-store-vow secret-name label
                        #:key
@@ -267,23 +263,19 @@ until there is an answer, for at most TIMEOUT seconds.
 Return an exit code: 0 if the sturdyrefs were printed, 3 if there is no
 secret named SECRET-NAME, and 2 if the request failed or timed out, for
 example because the store rejected LABEL."
-  (await-request vat
+  (store-request vat secrets-store-vow
     (lambda ()
-      (unless-severed secrets-store-vow
-        (lambda ()
-          (<- secrets-store-vow 'grant secret-name label))
-        #:timeout timeout))
+      (<- secrets-store-vow 'grant secret-name label))
     (lambda (sturdyrefs)
       (match sturdyrefs
-        (#f
-         (format error-port "No secret named ~s.\n" secret-name)
-         3)
+        (#f (no-secret error-port secret-name))
         (_
          (for-each (lambda (sturdyref)
                      (format output-port "~a\n" sturdyref))
                    sturdyrefs)
          0)))
-    #:error-port error-port))
+    #:error-port error-port
+    #:timeout timeout))
 
 (define* (drop-grant vat secrets-store-vow secret-name label
                      #:key
@@ -295,12 +287,9 @@ until there is an answer, for at most TIMEOUT seconds.
 
 Return an exit code: 0 if the grant was dropped, 3 if there was no such
 grant, and 2 if the request failed or timed out."
-  (await-request vat
+  (store-request vat secrets-store-vow
     (lambda ()
-      (unless-severed secrets-store-vow
-        (lambda ()
-          (<- secrets-store-vow 'drop-grant secret-name label))
-        #:timeout timeout))
+      (<- secrets-store-vow 'drop-grant secret-name label))
     (lambda (dropped?)
       (if dropped?
           0
@@ -308,7 +297,8 @@ grant, and 2 if the request failed or timed out."
             (format error-port "No grant labeled ~s for the secret ~s.\n"
                     label secret-name)
             3)))
-    #:error-port error-port))
+    #:error-port error-port
+    #:timeout timeout))
 
 (define* (list-secrets vat secrets-store-vow
                        #:key
@@ -321,18 +311,16 @@ Block until there is an answer, for at most TIMEOUT seconds.
 
 Return an exit code: 0 if the names were listed, even if there are
 none, and 2 if the request failed or timed out."
-  (await-request vat
+  (store-request vat secrets-store-vow
     (lambda ()
-      (unless-severed secrets-store-vow
-        (lambda ()
-          (<- secrets-store-vow 'list))
-        #:timeout timeout))
+      (<- secrets-store-vow 'list))
     (lambda (names)
       (for-each (lambda (name)
                   (format output-port "~a\n" name))
                 names)
       0)
-    #:error-port error-port))
+    #:error-port error-port
+    #:timeout timeout))
 
 (define (resolve-recipients texts recipients-file)
   "Return the public keys for TEXTS, a list of strings, each a \"cpk:\"
@@ -546,13 +534,7 @@ GRANT-VOWS.  Raise &grant-fetch-error, naming the variable, if a grant
 cannot be fetched or its value opened, and &environment-value-error if
 a value contains a NUL byte or is not valid UTF-8."
   (define (fetch variable grant-vow)
-    (on (on (unless-severed grant-vow
-              (lambda ()
-                (<- grant-vow 'get))
-              #:timeout timeout)
-            (lambda (sealed-value)
-              (on (<- unseal sealed-value) envelope-value #:promise? #t))
-            #:promise? #t)
+    (on (read-grant grant-vow unseal #:timeout timeout)
         (lambda (value)
           (cons variable (environment-value variable value)))
         #:catch
