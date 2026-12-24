@@ -31,6 +31,7 @@ fi
 dnl Hall auto-generated guile-module dependencies
 GUILE_MODULE_REQUIRED([config])
 GUILE_MODULE_REQUIRED([goblins])
+GUILE_MODULE_REQUIRED([gnutls])
 
 dnl Installation directories for .scm and .go files.
 guilemoduledir="${datarootdir}/guile/site/$GUILE_EFFECTIVE_VERSION"

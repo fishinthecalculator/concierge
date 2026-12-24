@@ -6,6 +6,7 @@
   #:use-module (gnu packages guile-xyz)
   #:use-module (gnu packages pkg-config)
   #:use-module (gnu packages texinfo)
+  #:use-module (gnu packages tls)
   #:use-module (guix build-system gnu)
   #:use-module (guix gexp)
   #:use-module (guix git-download)
@@ -113,7 +114,7 @@
           texinfo))
    (inputs (list guile-3.0-latest))
    (propagated-inputs
-    (list guile-config guile-goblins guile-iroh/pull-1
+    (list guile-config guile-gnutls guile-goblins guile-iroh/pull-1
           guix-lib-guix-records.git))
    (synopsis "Secrets store built on Spritely Goblins")
    (description "Concierge is a secrets store built on Spritely Goblins.  The
@@ -121,6 +122,9 @@
 the @command{concierge} client gets, sets, lists, and removes them remotely
 over OCapN.")
    (home-page "https://codeberg.org/fishinthecalculator/concierge")
-   (license license:agpl3+)))
+   ;; The crypto sealers (concierge/crypto-sealers.scm and
+   ;; concierge/crypto/hpke.scm) are Apache-2.0, like Goblins, so that
+   ;; they can move upstream into Goblins.  Everything else is AGPL.
+   (license (list license:agpl3+ license:asl2.0))))
 
 concierge.git

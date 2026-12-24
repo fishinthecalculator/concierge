@@ -30,6 +30,9 @@ SOURCES = concierge/store/main.scm \
           concierge/store/netlayers.scm \
           concierge/store/intro-server.scm \
           concierge/main/errors.scm \
+          concierge/crypto/hpke.scm \
+          concierge/crypto-sealers.scm \
+          concierge/identity.scm \
           concierge/errors.scm \
           concierge/netlayer/iroh.scm \
           concierge/main.scm \
@@ -43,7 +46,9 @@ SOURCES = concierge/store/main.scm \
 
 TESTS = tests/store.scm \
         tests/end-to-end.scm \
-        tests/config-file.scm
+        tests/config-file.scm \
+        tests/crypto-sealers.scm \
+        tests/identity.scm
 
 TEST_EXTENSIONS = .scm
 SCM_LOG_DRIVER =                                \
@@ -64,6 +69,7 @@ info_TEXINFOS = doc/concierge.texi
 EXTRA_DIST = README.org \
              README \
              COPYING \
+             LICENSES/Apache-2.0.txt \
              hall.scm \
              .guix-channel \
              .guix-authorizations \

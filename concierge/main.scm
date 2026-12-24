@@ -14,11 +14,13 @@
   #:use-module (concierge await)
   #:use-module (concierge config-file)
   #:use-module (concierge errors)
+  #:use-module (concierge identity)
   #:use-module (concierge main errors)
   #:use-module (concierge netlayer iroh)
   #:use-module (concierge unix-domain-socket)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
+  #:use-module (ice-9 receive)
   #:export (%default-timeout
             spawn-iroh-netlayer
             spawn-unix-domain-socket-netlayer
@@ -106,39 +108,45 @@ within TIMEOUT seconds, counted from this call, break it with
                   exception))))
   answer-vow)
 
-(define* (get-secret vat secrets-store-vow secret-name
+(define* (get-secret vat secrets-store-vow unseal secret-name
                      #:key
                      (output-port (current-output-port))
                      (error-port (current-error-port))
                      (timeout %default-timeout))
-  "Fetch the value of SECRET-NAME from SECRETS-STORE-VOW, using VAT, and
-print it to OUTPUT-PORT.  Block until there is an answer, for at most
-TIMEOUT seconds.
+  "Fetch the sealed value of SECRET-NAME from SECRETS-STORE-VOW, using
+VAT, open it with the crypto unsealer UNSEAL, and print it to
+OUTPUT-PORT.  Block until the store answers, for at most TIMEOUT
+seconds.
 
 Return an exit code: 0 if the secret was found, 1 if there is no secret
-named SECRET-NAME, and 2 if the request failed or timed out."
+named SECRET-NAME, and 2 if the request failed or timed out, or UNSEAL
+cannot open the value."
   (await-request vat
     (lambda ()
       (unless-severed secrets-store-vow
         (lambda ()
           (<- (<- secrets-store-vow 'get secret-name) 'get))
         #:timeout timeout))
-    (lambda (secret-value)
-      (if secret-value
-          (begin
-            (format output-port "~a\n" secret-value)
-            0)
+    (lambda (sealed-value)
+      (if sealed-value
+          (on (<- unseal sealed-value)
+              (lambda (secret-value)
+                (format output-port "~a\n" secret-value)
+                0)
+              #:promise? #t)
           (begin
             (format error-port "No secret named ~s.\n" secret-name)
             1)))
     #:error-port error-port))
 
-(define* (set-secret vat secrets-store-vow secret-name secret-value
+(define* (set-secret vat secrets-store-vow seal secret-name secret-value
                      #:key
                      (error-port (current-error-port))
                      (timeout %default-timeout))
-  "Set SECRET-NAME to SECRET-VALUE in SECRETS-STORE-VOW, using VAT.
-Block until there is an answer, for at most TIMEOUT seconds.
+  "Seal SECRET-VALUE with the crypto sealer SEAL and store it under
+SECRET-NAME in SECRETS-STORE-VOW, using VAT, so the store only gets
+ciphertext.  Block until there is an answer, for at most TIMEOUT
+seconds.
 
 Return an exit code: 0 if the secret was set and 2 if the request
 failed or timed out."
@@ -146,7 +154,12 @@ failed or timed out."
     (lambda ()
       (unless-severed secrets-store-vow
         (lambda ()
-          (<- secrets-store-vow 'set secret-name secret-value))
+          ;; Send the sealed bytevector itself: a promise for it would
+          ;; reach the store as a reference into this client.
+          (on (<- seal secret-value)
+              (lambda (sealed-value)
+                (<- secrets-store-vow 'set secret-name sealed-value))
+              #:promise? #t))
         #:timeout timeout))
     (lambda (_) 0)
     #:error-port error-port))
@@ -244,13 +257,23 @@ intro server or a broken CONFIG-FILE, prevents connecting."
   (format (current-error-port)
           "Connecting to the store on ~a, this can take a while.\n"
           secrets-store-sref-arg)
+  ;; Only 'get' and 'set' need the identity, so the others never create
+  ;; one.
+  (define (identity)
+    (spawn-identity-vat (identity-directory)))
+
   (match subcommand
     ("get"
-     (get-secret vat secrets-store-vow secret-name #:timeout timeout))
+     (receive (_vat _seal unseal _sealed?)
+         (identity)
+       (get-secret vat secrets-store-vow unseal secret-name
+                   #:timeout timeout)))
     ("set"
-     (set-secret vat secrets-store-vow secret-name
-                 (option-ref options '(value))
-                 #:timeout timeout))
+     (receive (_vat seal _unseal _sealed?)
+         (identity)
+       (set-secret vat secrets-store-vow seal secret-name
+                   (option-ref options '(value))
+                   #:timeout timeout)))
     ("remove"
      (remove-secret vat secrets-store-vow secret-name
                     #:timeout timeout))

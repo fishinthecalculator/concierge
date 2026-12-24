@@ -8,10 +8,12 @@
   #:use-module (concierge actors)
   #:use-module (concierge await)
   #:use-module (concierge config)
+  #:use-module (concierge crypto-sealers)
   #:use-module (concierge main)
   #:use-module (concierge main errors)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 receive)
+  #:use-module ((rnrs bytevectors) #:select (bytevector?))
   #:use-module (srfi srfi-64)
   #:use-module (tests actors)
   #:use-module (tests utils))
@@ -27,9 +29,12 @@
 (define-values (client-vat client-mycapn client-netlayer)
   (make-node network-vat network "client"))
 
+(define-values (seal unseal sealed?)
+  (with-vat client-vat (spawn-crypto-sealer-triplet)))
+
 (define store (with-vat store-vat (spawn ^secrets-store)))
 (with-vat store-vat
-  ($ store 'set "password" "secret"))
+  ($ store 'set "password" (with-vat client-vat ($ seal "secret"))))
 
 (define store-sref
   (await-promise store-vat
@@ -58,16 +63,32 @@ the exit code and what was printed to the output port."
   (with-vat client-vat
     (<- client-mycapn 'enliven store-sref)))
 
-(define (client-get name)
-  "Run get-secret for NAME from the client vat.  Return the exit code and
-what was printed to the output port."
+(define* (client-get name #:optional (unseal unseal))
+  "Run get-secret for NAME from the client vat, unsealing with UNSEAL.
+Return the exit code and what was printed to the output port."
   (define store-vow (enliven-store))
   (define output (open-output-string))
   (define code
-    (get-secret client-vat store-vow name
+    (get-secret client-vat store-vow unseal name
                 #:output-port output
                 #:error-port (open-output-string)))
   (values code (get-output-string output)))
+
+(define (stored-value name)
+  "Return the value the store holds for NAME."
+  (with-vat store-vat
+    ($ ($ store 'get name) 'get)))
+
+(define (other-identity-get name)
+  "Run get-secret for NAME with an unsealer of another identity.  Return
+the exit code and what was printed to the error port."
+  (define-values (_seal other-unseal _sealed?)
+    (with-vat client-vat (spawn-crypto-sealer-triplet)))
+  (exit-code-and-errors
+   (lambda (error-port)
+     (get-secret client-vat (enliven-store) other-unseal name
+                 #:output-port (open-output-string)
+                 #:error-port error-port))))
 
 (test-begin "end-to-end")
 
@@ -81,15 +102,25 @@ what was printed to the output port."
 
 (test-equal "set a new secret over CapTP"
   '(0 "new-value\n")
-  (list (set-secret client-vat (enliven-store) "new" "new-value"
+  (list (set-secret client-vat (enliven-store) seal "new" "new-value"
                     #:error-port (open-output-string))
         (receive (_ output) (client-get "new") output)))
 
 (test-equal "overwrite a secret over CapTP"
   '(0 "newer-value\n")
-  (list (set-secret client-vat (enliven-store) "new" "newer-value"
+  (list (set-secret client-vat (enliven-store) seal "new" "newer-value"
                     #:error-port (open-output-string))
         (receive (_ output) (client-get "new") output)))
+
+(test-assert "the store holds only ciphertext"
+  (receive (stored) (stored-value "new")
+    (and (bytevector? stored)
+         (not (contains-text? stored "newer-value")))))
+
+(test-equal "another identity cannot read a secret"
+  '(2 "Request failed: Cannot unseal: the value is not sealed for this \
+unsealer, or was changed.\n")
+  (other-identity-get "password"))
 
 (test-equal "remove a secret over CapTP"
   '(0 1)
@@ -117,7 +148,7 @@ was printed to the output port."
 (test-equal "list secrets over CapTP"
   '(0 "a\npassword\n")
   (begin
-    (set-secret client-vat (enliven-store) "a" "a-value"
+    (set-secret client-vat (enliven-store) seal "a" "a-value"
                 #:error-port (open-output-string))
     (receive (code output) (client-list) (list code output))))
 
@@ -129,7 +160,7 @@ was printed to the output port."
   '(2 "Request failed: Unknown error occurred with remote object.\n")
   (exit-code-and-errors
    (lambda (error-port)
-     (set-secret client-vat (enliven-store) "a\nb" "secret"
+     (set-secret client-vat (enliven-store) seal "a\nb" "secret"
                  #:error-port error-port))))
 
 (test-equal "the client rejects a name with a newline"

@@ -12,7 +12,8 @@
   (license agpl3+)
   (dependencies
     (("guile-config" (config))
-     ("guile-goblins" (goblins))))
+     ("guile-goblins" (goblins))
+     ("guile-gnutls" (gnutls))))
   (skip (".envrc"
          "^\\.dir-locals\\.el$"
          "^CONTRIBUTING\\.md$"
@@ -51,6 +52,9 @@
                   (scheme-file "intro-server")))
                (directory "main" ((scheme-file "errors")))
                (directory "netlayer" ((scheme-file "iroh")))
+               (directory "crypto" ((scheme-file "hpke")))
+               (scheme-file "crypto-sealers")
+               (scheme-file "identity")
                (scheme-file "errors")
                (scheme-file "main")
                (scheme-file "actors")
@@ -65,7 +69,9 @@
                    "tests"
                    ((scheme-file "store")
                     (scheme-file "end-to-end")
-                    (scheme-file "config-file")))))
+                    (scheme-file "config-file")
+                    (scheme-file "crypto-sealers")
+                    (scheme-file "identity")))))
          (programs
            ((directory
               "scripts"
@@ -75,6 +81,7 @@
            ((org-file "README")
             (symlink "README" "README.org")
             (text-file "COPYING")
+            (directory "LICENSES" ((text-file "Apache-2.0.txt")))
             (directory "doc" ((texi-file "concierge")))))
          (infrastructure
            ((scheme-file "hall")
