@@ -10,7 +10,6 @@
   #:use-module (system base language)
   #:use-module (concierge errors)
   #:use-module (concierge recipients)
-  #:use-module (concierge recipients ssh)
   #:use-module (concierge utils)
   #:export (&config-file-error
             config-file-error?
@@ -66,8 +65,8 @@ configuration record."
 ;; the recipients file.
 (define-concierge-error (unknown-recipient-error alias)
   "Return an &unknown-recipient-error for ALIAS."
-  "Unknown recipient: not a \"cpk:\" key or an alias in the recipients \
-file")
+  "Unknown recipient: not an age recipient, an SSH public key, or an \
+alias in the recipients file")
 
 (define (validator field valid?)
   "Return a 'sanitize' procedure for FIELD that returns its value if
@@ -140,22 +139,24 @@ VALID? accepts it and raises '&invalid-setting-error' otherwise."
              (sanitize (validator 'netlayers valid-netlayers?))))
 
 (define (recipient text)
-  "Return the recipient TEXT stands for: \"cpk:\" followed by a public
-key, as printed by 'concierge identity'.  Raise &invalid-setting-error
-otherwise."
+  "Return the recipient TEXT stands for: an age recipient, as printed by
+'concierge identity show', or an SSH public key.  Raise
+&invalid-setting-error otherwise."
   (guard (exception
           ((invalid-recipient-error? exception)
            (raise-exception (invalid-setting-error 'recipient text))))
     (string->recipient text)))
 
 (define (ssh-host-key line)
-  "Return the recipient derived from LINE, an ed25519 SSH public key such
-as \"ssh-ed25519 AAAA...\", the same string as the 'host-key' of a Guix
+  "Return the recipient LINE stands for, an SSH public key such as
+\"ssh-ed25519 AAAA...\", the same string as the 'host-key' of a Guix
 'machine-ssh-configuration'.  Raise &invalid-setting-error otherwise."
-  (guard (exception
-          ((invalid-ssh-key-error? exception)
-           (raise-exception (invalid-setting-error 'ssh-host-key line))))
-    (ssh-host-key->recipient line)))
+  (define (invalid)
+    (raise-exception (invalid-setting-error 'ssh-host-key line)))
+  (if (and (string? line) (string-prefix? "ssh-" (string-trim line)))
+      (guard (exception ((invalid-recipient-error? exception) (invalid)))
+        (string->recipient line))
+      (invalid)))
 
 ;; Return RECIPIENTS, an alist from labels to recipients, with every
 ;; label normalized to NFC.  Raise &invalid-setting-error if it is not such
@@ -307,13 +308,12 @@ of that type."
     (uds (uds-config-intro-socket uds))))
 
 (define (resolve-recipients texts recipients-file)
-  "Return the public keys for TEXTS, a list of strings, each a \"cpk:\"
-key or an alias from RECIPIENTS-FILE, the recipients file, or #f for
-none.  The file is only loaded if an alias is used.  Raise
+  "Return the recipients for TEXTS, a list of strings, each an age
+recipient, an SSH public key, or an alias from RECIPIENTS-FILE, the
+recipients file, or #f for none.  The file is only loaded if an alias is used.  Raise
 &unknown-recipient-error for an alias the file lacks, and
 &invalid-recipient-error for a malformed key."
-  (define (key-text? text)
-    (string-prefix? "cpk:" text))
+  (define key-text? recipient-text?)
   (define aliases
     (if (every key-text? texts)
         '()

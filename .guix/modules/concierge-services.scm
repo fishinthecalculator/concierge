@@ -419,7 +419,7 @@ must be declared elsewhere."
           (define base #$%concierge-identities-directory)
           (define recipients (string-append base "/recipients"))
           ;; Create ACCOUNT's identity if it has none, and return the line
-          ;; "ACCOUNT cpk:...", or #f if it fails.
+          ;; "ACCOUNT age1...", or #f if it fails.
           (define (identity-line account)
             (define directory (string-append base "/" account))
             (define user (false-if-exception (getpwnam account)))

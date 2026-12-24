@@ -156,7 +156,7 @@ case $1 in
     exit 1
     ;;
   enroll)
-    recipient=$($herd recipients concierge-identities | sed -n 's/^.*" %account " \\(cpk:[^ ]*\\).*$/\\1/p')
+    recipient=$($herd recipients concierge-identities | sed -n 's/^.*" %account " \\(age1[^ ]*\\).*$/\\1/p')
     test -n \"$recipient\"
     $concierge secret get $admin '" %secret "' \\
       | $concierge secret set $admin --recipient=\"$recipient\" '" %secret "'

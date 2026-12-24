@@ -116,7 +116,7 @@
                          (if (list? value) value (list value)))))
          (test (lambda (value)
                  (and (list? value) (every string? value))))
-         (example "cpk:pCc1mZueU-xqLYbEpgum7EgSpU3o-VIsHkqEt4-BHTY")
+         (example "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p")
          (default '())
          (synopsis "Also seal the value for RECIPIENT.  Repeat it to add several.")
          (description "A public key, as printed by 'concierge identity show', or an alias from the recipients file, ~/.config/concierge/recipients.scm.  The value is always sealed for this identity too and, without --exact, for every recipient of the current value, so recipients are only added."))

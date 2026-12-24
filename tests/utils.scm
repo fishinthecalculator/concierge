@@ -15,7 +15,11 @@
             make-temporary-directory
             call-with-temporary-directory
             spawn-store-vat
-            exit-code-and-errors))
+            exit-code-and-errors
+            %ssh-public-key
+            %ssh-private-key
+            %encrypted-ssh-private-key
+            %ssh-rsa-public-key))
 
 ;; Return a 'getenv' replacement that looks names up in BINDINGS, an
 ;; alist from names to values.  Names that are missing are unset.
@@ -79,3 +83,36 @@ code it returns and what it printed to the port."
   (define error-port (open-output-string))
   (define code (proc error-port))
   (list code (get-output-string error-port)))
+
+;;; Throwaway SSH keys, generated for the tests with ssh-keygen.
+
+;; An ed25519 public key, with its comment.
+(define %ssh-public-key
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICe8pGOzRF2xr6At23zeGTHvSIrpSs6FvW93qE7Yrver concierge test")
+
+;; Its private key, unencrypted.
+(define %ssh-private-key
+  "-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACAnvKRjs0Rdsa+gLdt83hkx70iK6UrOhb1vd6hO2K73qwAAAJh8cewbfHHs
+GwAAAAtzc2gtZWQyNTUxOQAAACAnvKRjs0Rdsa+gLdt83hkx70iK6UrOhb1vd6hO2K73qw
+AAAEBPNf7VdCCnN5mU8JwiQHkh5Lf9j+qSA8dBkpeZUUNCRye8pGOzRF2xr6At23zeGTHv
+SIrpSs6FvW93qE7YrverAAAADmNvbmNpZXJnZSB0ZXN0AQIDBAUGBw==
+-----END OPENSSH PRIVATE KEY-----
+")
+
+;; Another ed25519 private key, protected by a passphrase.
+(define %encrypted-ssh-private-key
+  "-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABDH89pRjz
+N8F90FXXyD3ZeGAAAAIAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIG5pfxaByUeCbVdy
+/f5QGIT06D1IYI/d7KVKsXLvhq0cAAAAkFPbvWfJyqIt7EdcRU3AZi9zY33vfEZtK0LXkr
+N91VORcKv+aSem/mdTo+Ut/1PUVBOLoWnxw76c9Bh2FvL3B7gS+YYMCitNdG5XQnSVS+a6
+NiUNoVwHgD+LsYheRJKEQso+IMRPQqeCi0NKsUKfyxJTp1QQYuGFJUfbiFN0lHWXLcjJej
+SH4QDnIaDYb458lw==
+-----END OPENSSH PRIVATE KEY-----
+")
+
+;; An RSA public key.
+(define %ssh-rsa-public-key
+  "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCOd6huYdN8jut9NEiNZ2JaNjjKAt7nC3ORWhUZJjq3OI5QE8s/A6sqnalekoPQjvztjl5pNgjTc/XFYzce3+69xbl9s2nEnU4LVOl9LheoPajapQENef8nEKmiKbx1p74D49KjUFbX3qng8IrauN5FzKuYPPXBncPHbaeU9bH/AtCoTte/DyJd999oyrwmp8lNKtQCiJfaO3kz7/Y0uDi5RXiQ3q2ehQecoeH8/hbZ9FP6Rl0SSeGnlZfSJ9aCfzUjSkRH57zm9j0f9MmamvzdQhRvC3MqYgT5jq/oO62cEVCXB6HEBaU3So3sfo44SM6xfQXrdcK3DDcXO6x5arwv rsa")

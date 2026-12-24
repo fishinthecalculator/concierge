@@ -58,9 +58,7 @@
                            (scheme-file "store-file")))
                (directory "client" ((scheme-file "errors")))
                (directory "netlayer" ((scheme-file "iroh")))
-               (directory "crypto" ((scheme-file "hpke")))
-               (directory "sealing-scheme" ((scheme-file "hpke")))
-               (directory "recipients" ((scheme-file "ssh")))
+               (directory "sealing-scheme" ((scheme-file "age")))
                (scheme-file "crypto-sealers")
                (scheme-file "sealing-scheme")
                (scheme-file "recipients")
@@ -86,8 +84,7 @@
                     (scheme-file "store-file")
                     (scheme-file "crypto-sealers")
                     (scheme-file "identity")
-                    (scheme-file "recipients")
-                    (directory "recipients" ((scheme-file "ssh")))))))
+                    (scheme-file "recipients")))))
          (programs
            ((directory
               "scripts"

@@ -228,13 +228,6 @@ error port."
   (match (with-vat client-vat ($ seal))
     ((key) key)))
 
-(define (contains-bytes? haystack needle)
-  "Return #t if the bytevector NEEDLE occurs in the bytevector
-HAYSTACK."
-  (and (string-contains (bytevector->string haystack "ISO-8859-1")
-                        (bytevector->string needle "ISO-8859-1"))
-       #t))
-
 (test-equal "a recipient can get a secret"
   (list 0 0 (string->utf8 "shared"))
   (receive (code output)
@@ -254,8 +247,8 @@ HAYSTACK."
 (test-assert "the store holds neither plaintext nor public keys"
   (receive (stored) (stored-value "shared")
     (not (or (contains-text? stored "shared, again")
-             (contains-bytes? stored (public-key seal))
-             (contains-bytes? stored (public-key other-seal))))))
+             (contains-text? stored (public-key seal))
+             (contains-text? stored (public-key other-seal))))))
 
 (test-equal "setting a secret an identity cannot open fails"
   (list 0 2 (string->utf8 "theirs"))
@@ -360,11 +353,12 @@ was printed to stdout, and what was printed to stderr."
      (define option (string-append "--identity-directory=" directory))
      (match (list (run-identity option) (run-identity option))
        (((0 output "") (0 output* ""))
-        (and (string-prefix? "cpk:" output)
+        (and (string-prefix? "age1pq1" output)
              (string=? output output*)))))))
 
 (test-equal "identity prints the recipient of an SSH host key"
-  '(0 "cpk:pCc1mZueU-xqLYbEpgum7EgSpU3o-VIsHkqEt4-BHTY\n" "")
+  ;; The public key of the private key below, without its comment.
+  '(0 "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKNaBL8KtzjakACcQdZeE76ApPu9sQcSaS3qLeOUsUR2\n" "")
   (call-with-temporary-directory
    (lambda (directory)
      (define file (string-append directory "/key"))
@@ -433,8 +427,8 @@ the options, or '(quit (1)) if guile-config rejects the command line."
   (parsed-secret-names "\u3075\u3099\u3069\u3046"))
 
 (test-equal "set accepts repeated --recipient options"
-  '("cpk:a" "cpk:b")
-  (option-ref (parse-set-arguments "--recipient=cpk:a" "--recipient=cpk:b"
+  '("age1a" "age1b")
+  (option-ref (parse-set-arguments "--recipient=age1a" "--recipient=age1b"
                                    "a")
               'recipient))
 

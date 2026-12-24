@@ -8,6 +8,8 @@
   #:use-module (concierge main)
   #:use-module (concierge recipients)
   #:use-module (ice-9 exceptions)
+  #:use-module (ice-9 receive)
+  #:use-module ((rage) #:select (generate-identity))
   #:use-module (srfi srfi-64)
   #:use-module (tests utils))
 
@@ -202,7 +204,10 @@ socket."
 
 ;;; The recipients file.
 
-(define %key-text "cpk:pCc1mZueU-xqLYbEpgum7EgSpU3o-VIsHkqEt4-BHTY")
+(define %key-text
+  (receive (_identity recipient)
+      (generate-identity)
+    recipient))
 
 (define %ssh-host-key
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKNaBL8KtzjakACcQdZeE76ApPu9sQcSaS3qLeOUsUR2")
@@ -245,12 +250,12 @@ the keys as text, or the symbol naming the exception raised."
 
 (test-equal "a malformed key on the command line is reported"
   'invalid-recipient-error
-  (resolve-with-file "(concierge-recipients)" '("cpk:abc")))
+  (resolve-with-file "(concierge-recipients)" '("age1abc")))
 
 (test-equal "a malformed key in the recipients file is reported"
   'invalid-setting-error
   (recipients-load-raises
-   "(concierge-recipients (recipients `((\"a\" . ,(recipient \"cpk:abc\")))))"))
+   "(concierge-recipients (recipients `((\"a\" . ,(recipient \"age1abc\")))))"))
 
 (test-equal "a malformed SSH host key in the recipients file is reported"
   'invalid-setting-error
