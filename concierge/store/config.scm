@@ -7,6 +7,7 @@
   #:use-module (config api)
   #:use-module (config licenses)
   #:use-module (config parser sexp)
+  #:use-module (ice-9 format)
   #:use-module (ice-9 match)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
@@ -70,7 +71,12 @@ Repeat the option to host the store on several netlayers at once.
 Supported netlayers: "
                        (string-join (map symbol->string supported-netlayers)
                                     ", ")
-                       ".  The default is libp2p.")))))
+                       ".  The default is libp2p.")))
+        (switch
+         (name 'list-netlayers)
+         (test boolean?)
+         (default #f)
+         (synopsis "List the values --netlayer accepts, one per line, and exit."))))
       (synopsis "Configuration for the host sub-command."))))
    (parser sexp-parser)
    (copyright %copyright)
@@ -83,6 +89,14 @@ Supported netlayers: "
    (("concierge-store")
     (emit-help options))
    (("concierge-store" "host")
-    (main (option-ref options 'state-directory)
-          #:max-bloblin-files (option-ref options 'max-bloblin-files)
-          #:netlayers (option-ref options 'netlayer)))))
+    (if (option-ref options 'list-netlayers)
+        (list-netlayers)
+        (main (option-ref options 'state-directory)
+              #:max-bloblin-files (option-ref options 'max-bloblin-files)
+              #:netlayers (option-ref options 'netlayer))))))
+
+(define* (list-netlayers #:optional (port (current-output-port)))
+  "Print the names of the supported netlayers on PORT, one per line, and
+return 0, the exit code."
+  (format port "~{~a~%~}" supported-netlayers)
+  0)
