@@ -17,15 +17,8 @@
 
 ;; Raised when another intro server already listens on the socket the
 ;; daemon wants to use.
-(define-exception-type &intro-socket-in-use-error &concierge-error
-  make-intro-socket-in-use-error
-  intro-socket-in-use-error?)
-
-(define (intro-socket-in-use-error file)
-  (make-exception
-   (make-intro-socket-in-use-error)
-   (make-exception-with-message "An intro server already listens on")
-   (make-exception-with-irritants (list file))))
+(define-concierge-error (intro-socket-in-use-error file)
+  "An intro server already listens on")
 
 ;; How many times, 10 ms apart, to try connecting to the intro server
 ;; while it starts.

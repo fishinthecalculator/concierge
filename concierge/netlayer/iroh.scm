@@ -46,25 +46,11 @@
 ;;; iroh authenticates and encrypts connections: dialing a location connects
 ;;; only to the endpoint holding the secret key of its node id.
 
-(define-exception-type &iroh-frame-too-large-error &concierge-error
-  make-iroh-frame-too-large-error
-  iroh-frame-too-large-error?)
+(define-concierge-error (iroh-frame-too-large-error size)
+  "iroh frame exceeds the maximum size")
 
-(define (iroh-frame-too-large-error size)
-  (make-exception
-   (make-iroh-frame-too-large-error)
-   (make-exception-with-message "iroh frame exceeds the maximum size")
-   (make-exception-with-irritants (list size))))
-
-(define-exception-type &iroh-wrong-netlayer-error &concierge-error
-  make-iroh-wrong-netlayer-error
-  iroh-wrong-netlayer-error?)
-
-(define (iroh-wrong-netlayer-error transport)
-  (make-exception
-   (make-iroh-wrong-netlayer-error)
-   (make-exception-with-message "Not an iroh location")
-   (make-exception-with-irritants (list transport))))
+(define-concierge-error (iroh-wrong-netlayer-error transport)
+  "Not an iroh location")
 
 ;; Names the protocol inside QUIC.  Bump it when the framing changes.
 (define %iroh-alpn "concierge/ocapn/0")

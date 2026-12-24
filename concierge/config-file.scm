@@ -44,30 +44,17 @@
 ;;; instead of Scheme.
 
 ;; Raised when the configuration file cannot be loaded.
-(define-exception-type &config-file-error &concierge-error
-  make-config-file-error
-  config-file-error?)
-
-(define (config-file-error file reason)
+(define-concierge-error (config-file-error file reason)
   "Return a &config-file-error for FILE, which could not be loaded for
 REASON."
-  (make-exception
-   (make-config-file-error)
-   (make-exception-with-message "Cannot load the configuration file")
-   (make-exception-with-irritants (list file reason))))
+  "Cannot load the configuration file")
 
 ;; Raised when a field of a configuration record gets a bad value.
-(define-exception-type &invalid-setting-error &concierge-error
-  make-invalid-setting-error
-  invalid-setting-error?)
-
-(define (invalid-setting-error field value)
+(define-concierge-error (invalid-setting-error field value)
   "Return an &invalid-setting-error for VALUE, given to the FIELD of a
 configuration record."
-  (make-exception
-   (make-invalid-setting-error)
-   (make-exception-with-message "Invalid value in the configuration file")
-   (make-exception-with-irritants (list field (format #f "~s" value)))))
+  "Invalid value in the configuration file"
+  (list field (format #f "~s" value)))
 
 (define (validator field valid?)
   "Return a 'sanitize' procedure for FIELD that returns its value if

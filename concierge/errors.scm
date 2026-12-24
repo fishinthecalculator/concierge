@@ -8,12 +8,55 @@
   #:use-module (ice-9 match)
   #:export (&concierge-error
             concierge-error?
+            define-concierge-error
             describe-exception))
 
 ;; The root of every exception concierge raises.
 (define-exception-type &concierge-error &error
   make-concierge-error
   concierge-error?)
+
+(define-syntax define-concierge-error
+  (lambda (stx)
+    "Define (NAME . FORMALS), returning a new &NAME exception, a subtype
+of &concierge-error with predicate NAME?, carrying MESSAGE and
+IRRITANTS, by default the arguments.  Usage:
+
+  (define-concierge-error (NAME . FORMALS) [DOCSTRING] MESSAGE [IRRITANTS])"
+    (define (derived name format-string)
+      (datum->syntax name
+                     (string->symbol
+                      (format #f format-string (syntax->datum name)))))
+    (define (string-syntax? x)
+      (string? (syntax->datum x)))
+    (define (define-error name formals docstring message irritants)
+      (with-syntax ((type (derived name "&~a"))
+                    (make (derived name "make-~a"))
+                    (predicate (derived name "~a?"))
+                    (name name)
+                    (formals formals)
+                    ((docstring ...) docstring)
+                    (message message)
+                    (irritants irritants))
+        #'(begin
+            (define-exception-type type &concierge-error make predicate)
+            (define* (name . formals)
+              docstring ...
+              (make-exception (make)
+                              (make-exception-with-message message)
+                              (make-exception-with-irritants irritants))))))
+    (syntax-case stx ()
+      ((_ (name arg ...) message)
+       (define-error #'name #'(arg ...) #'() #'message #'(list arg ...)))
+      ((_ (name arg ...) docstring message)
+       (and (string-syntax? #'docstring) (string-syntax? #'message))
+       (define-error #'name #'(arg ...) #'(docstring) #'message
+                     #'(list arg ...)))
+      ((_ (name . formals) message irritants)
+       (define-error #'name #'formals #'() #'message #'irritants))
+      ((_ (name . formals) docstring message irritants)
+       (define-error #'name #'formals #'(docstring) #'message
+                     #'irritants)))))
 
 (define (message-and-irritants exception)
   "Return the message of EXCEPTION followed by its irritants"

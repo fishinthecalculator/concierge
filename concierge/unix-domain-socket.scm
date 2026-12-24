@@ -17,17 +17,10 @@
 ;;; socket netlayer.
 
 ;; Raised when nothing accepts connections on the intro server's socket.
-(define-exception-type &intro-server-unreachable-error &concierge-error
-  make-intro-server-unreachable-error
-  intro-server-unreachable-error?)
-
-(define (intro-server-unreachable-error file reason)
+(define-concierge-error (intro-server-unreachable-error file reason)
   "Return an &intro-server-unreachable-error for the socket FILE, which
 connect(2) refused for REASON."
-  (make-exception
-   (make-intro-server-unreachable-error)
-   (make-exception-with-message "Cannot reach the intro server")
-   (make-exception-with-irritants (list file reason))))
+  "Cannot reach the intro server")
 
 (define* (intro-socket-file #:key config-value (getenv getenv)
                             fallback-directory)

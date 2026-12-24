@@ -15,16 +15,8 @@
             string->recipient))
 
 ;; Raised when a string is not a recipient in the "cpk:" format.
-(define-exception-type &invalid-recipient-error &concierge-error
-  make-invalid-recipient-error
-  invalid-recipient-error?)
-
-(define (invalid-recipient-error text)
-  (make-exception
-   (make-invalid-recipient-error)
-   (make-exception-with-message
-    "Invalid recipient: expected \"cpk:\" followed by a public key")
-   (make-exception-with-irritants (list text))))
+(define-concierge-error (invalid-recipient-error text)
+  "Invalid recipient: expected \"cpk:\" followed by a public key")
 
 (define recipient-prefix "cpk:")
 

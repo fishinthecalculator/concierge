@@ -31,31 +31,13 @@
 ;;; derived again on each run.
 
 ;; Raised when no directory for the identity can be found.
-(define-exception-type &identity-directory-error &concierge-error
-  make-identity-directory-error
-  identity-directory-error?)
-
-(define (identity-directory-error)
-  (make-exception
-   (make-identity-directory-error)
-   (make-exception-with-message
-    "Cannot find a directory for the identity: set XDG_DATA_HOME or \
+(define-concierge-error (identity-directory-error)
+  "Cannot find a directory for the identity: set XDG_DATA_HOME or \
 HOME")
-   ;; 'describe-exception' needs irritants, even none.
-   (make-exception-with-irritants '())))
 
 ;; Raised when the client is given more than one identity source.
-(define-exception-type &conflicting-identity-options-error &concierge-error
-  make-conflicting-identity-options-error
-  conflicting-identity-options-error?)
-
-(define (conflicting-identity-options-error)
-  (make-exception
-   (make-conflicting-identity-options-error)
-   (make-exception-with-message
-    "Give either --identity-directory or --ssh-host-key, not both")
-   ;; 'describe-exception' needs irritants, even none.
-   (make-exception-with-irritants '())))
+(define-concierge-error (conflicting-identity-options-error)
+  "Give either --identity-directory or --ssh-host-key, not both")
 
 (define* (identity-directory #:key (getenv getenv))
   "Return the directory where the client keeps its identity:

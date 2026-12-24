@@ -15,7 +15,6 @@
   #:use-module (concierge netlayer iroh)
   #:export (&unsupported-netlayer-error
             unsupported-netlayer-error?
-            unsupported-netlayer-error-name
             supported-netlayers
             netlayers-env
             stored-identity
@@ -23,16 +22,8 @@
             netlayer-for))
 
 ;; Raised when asked for a netlayer the daemon does not support.
-(define-exception-type &unsupported-netlayer-error &concierge-error
-  make-unsupported-netlayer-error
-  unsupported-netlayer-error?
-  (name unsupported-netlayer-error-name))
-
-(define (unsupported-netlayer-error name)
-  (make-exception
-   (make-unsupported-netlayer-error name)
-   (make-exception-with-message "Unsupported netlayer")
-   (make-exception-with-irritants (list name))))
+(define-concierge-error (unsupported-netlayer-error name)
+  "Unsupported netlayer")
 
 ;; A netlayer the daemon can host the store on.  ENV is its persistence
 ;; env and SPAWN a procedure that spawns it, given the '^ghash' of

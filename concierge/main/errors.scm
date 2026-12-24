@@ -6,11 +6,9 @@
   #:use-module (ice-9 exceptions)
   #:export (&unknown-subcommand-error
             unknown-subcommand-error?
-            unknown-subcommand-error-subcommand
             unknown-subcommand-error
             &secret-file-error
             secret-file-error?
-            secret-file-error-file
             secret-file-error
             &secret-changed-error
             secret-changed-error?
@@ -20,133 +18,65 @@
             unknown-recipient-error
             &secret-output-error
             secret-output-error?
-            secret-output-error-file
             secret-output-error
             &grant-fetch-error
             grant-fetch-error?
-            grant-fetch-error-variable
             grant-fetch-error
             &environment-value-error
             environment-value-error?
-            environment-value-error-variable
             environment-value-error
             &program-error
             program-error?
-            program-error-program
             program-error))
 
 ;;; Exception types raised by the client in (concierge main).
 
 ;; Raised when asked to run a subcommand the client does not know.
-(define-exception-type &unknown-subcommand-error &concierge-error
-  make-unknown-subcommand-error
-  unknown-subcommand-error?
-  (subcommand unknown-subcommand-error-subcommand))
-
-(define (unknown-subcommand-error subcommand)
-  (make-exception
-   (make-unknown-subcommand-error subcommand)
-   (make-exception-with-message "Unknown subcommand")
-   (make-exception-with-irritants (list subcommand))))
+(define-concierge-error (unknown-subcommand-error subcommand)
+  "Unknown subcommand")
 
 ;; Raised when the client cannot read a secret's value from a file.
-(define-exception-type &secret-file-error &concierge-error
-  make-secret-file-error
-  secret-file-error?
-  (file secret-file-error-file))
-
-(define (secret-file-error file reason)
+(define-concierge-error (secret-file-error file reason)
   "Return a &secret-file-error for FILE, which could not be read because
 of REASON, a string such as \"No such file or directory\"."
-  (make-exception
-   (make-secret-file-error file)
-   (make-exception-with-message "Cannot read the secret value")
-   (make-exception-with-irritants (list file reason))))
+  "Cannot read the secret value")
 
 ;; Raised when a secret changed between the moment the client read it
 ;; and the moment it wrote it, so the write was refused.
-(define-exception-type &secret-changed-error &concierge-error
-  make-secret-changed-error
-  secret-changed-error?)
-
-(define (secret-changed-error name)
+(define-concierge-error (secret-changed-error name)
   "Return a &secret-changed-error for the secret NAME."
-  (make-exception
-   (make-secret-changed-error)
-   (make-exception-with-message
-    "The secret was changed by someone else meanwhile, try again")
-   (make-exception-with-irritants (list name))))
+  "The secret was changed by someone else meanwhile, try again")
 
 ;; Raised when --recipient names neither a public key nor an alias from
 ;; the recipients file.
-(define-exception-type &unknown-recipient-error &concierge-error
-  make-unknown-recipient-error
-  unknown-recipient-error?)
-
-(define (unknown-recipient-error alias)
+(define-concierge-error (unknown-recipient-error alias)
   "Return an &unknown-recipient-error for ALIAS."
-  (make-exception
-   (make-unknown-recipient-error)
-   (make-exception-with-message
-    "Unknown recipient: not a \"cpk:\" key or an alias in the recipients \
+  "Unknown recipient: not a \"cpk:\" key or an alias in the recipients \
 file")
-   (make-exception-with-irritants (list alias))))
 
 ;; Raised when the client cannot write a secret's value to a file.
-(define-exception-type &secret-output-error &concierge-error
-  make-secret-output-error
-  secret-output-error?
-  (file secret-output-error-file))
-
-(define (secret-output-error file reason)
+(define-concierge-error (secret-output-error file reason)
   "Return a &secret-output-error for FILE, which could not be written
 because of REASON, a string such as \"Permission denied\"."
-  (make-exception
-   (make-secret-output-error file)
-   (make-exception-with-message "Cannot write the secret value")
-   (make-exception-with-irritants (list file reason))))
+  "Cannot write the secret value")
 
 ;; Raised when 'exec' cannot fetch or open the secret for a variable.
-(define-exception-type &grant-fetch-error &concierge-error
-  make-grant-fetch-error
-  grant-fetch-error?
-  (variable grant-fetch-error-variable))
-
-(define (grant-fetch-error variable reason)
+(define-concierge-error (grant-fetch-error variable reason)
   "Return a &grant-fetch-error for the environment variable VARIABLE,
 whose grant could not be fetched or opened because of REASON, a
 string."
-  (make-exception
-   (make-grant-fetch-error variable)
-   (make-exception-with-message "Cannot fetch the secret for the variable")
-   (make-exception-with-irritants (list variable reason))))
+  "Cannot fetch the secret for the variable")
 
 ;; Raised when a secret's value cannot be the value of an environment
 ;; variable.
-(define-exception-type &environment-value-error &concierge-error
-  make-environment-value-error
-  environment-value-error?
-  (variable environment-value-error-variable))
-
-(define (environment-value-error variable reason)
+(define-concierge-error (environment-value-error variable reason)
   "Return an &environment-value-error for the environment variable
 VARIABLE, whose secret cannot be put in the environment because of
 REASON, a string such as \"it contains a NUL byte\"."
-  (make-exception
-   (make-environment-value-error variable)
-   (make-exception-with-message "Cannot put the secret in the environment variable")
-   (make-exception-with-irritants (list variable reason))))
+  "Cannot put the secret in the environment variable")
 
 ;; Raised when 'exec' cannot find or run its program.
-(define-exception-type &program-error &concierge-error
-  make-program-error
-  program-error?
-  (program program-error-program))
-
-(define (program-error program reason)
+(define-concierge-error (program-error program reason)
   "Return a &program-error for PROGRAM, which cannot be run because of
 REASON, a string such as \"Permission denied\"."
-  (make-exception
-   (make-program-error program)
-   (make-exception-with-message "Cannot run the program")
-   (make-exception-with-irritants (list program reason))))
+  "Cannot run the program")

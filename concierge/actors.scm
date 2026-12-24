@@ -23,27 +23,13 @@
 
 ;; Raised when asked to store a secret under a name that
 ;; 'valid-secret-name?' rejects.
-(define-exception-type &invalid-secret-name-error &concierge-error
-  make-invalid-secret-name-error
-  invalid-secret-name-error?)
-
-(define (invalid-secret-name-error name)
-  (make-exception
-   (make-invalid-secret-name-error)
-   (make-exception-with-message "Invalid secret name")
-   (make-exception-with-irritants (list name))))
+(define-concierge-error (invalid-secret-name-error name)
+  "Invalid secret name")
 
 ;; Raised when asked to grant access under a label that
 ;; 'valid-grant-label?' rejects.
-(define-exception-type &invalid-grant-label-error &concierge-error
-  make-invalid-grant-label-error
-  invalid-grant-label-error?)
-
-(define (invalid-grant-label-error label)
-  (make-exception
-   (make-invalid-grant-label-error)
-   (make-exception-with-message "Invalid grant label")
-   (make-exception-with-irritants (list label))))
+(define-concierge-error (invalid-grant-label-error label)
+  "Invalid grant label")
 
 (define-actor (^secret bcom value)
   "Construct a secret holding VALUE.

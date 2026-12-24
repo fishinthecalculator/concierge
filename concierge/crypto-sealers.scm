@@ -45,31 +45,14 @@
 
 ;; Raised when an unsealer cannot open a value: it was sealed for other
 ;; recipients, was changed, or is not a sealed value.
-(define-exception-type &unseal-error &concierge-error
-  make-unseal-error
-  unseal-error?)
-
-(define (unseal-error)
-  (make-exception
-   (make-unseal-error)
-   (make-exception-with-message
-    "Cannot unseal: the value is not sealed for this unsealer, or was \
+(define-concierge-error (unseal-error)
+  "Cannot unseal: the value is not sealed for this unsealer, or was \
 changed")
-   ;; 'describe-exception' needs irritants, even none.
-   (make-exception-with-irritants '())))
 
 ;; Raised when a sealer is asked to seal for something other than a
 ;; non-empty list of X25519 public keys.
-(define-exception-type &invalid-recipients-error &concierge-error
-  make-invalid-recipients-error
-  invalid-recipients-error?)
-
-(define (invalid-recipients-error recipients)
-  (make-exception
-   (make-invalid-recipients-error)
-   (make-exception-with-message
-    "Recipients must be a non-empty list of 32-byte public keys")
-   (make-exception-with-irritants (list recipients))))
+(define-concierge-error (invalid-recipients-error recipients)
+  "Recipients must be a non-empty list of 32-byte public keys")
 
 ;; Must match the literal in 'decode-sealed'.
 (define tag 'concierge-sealed-v1)

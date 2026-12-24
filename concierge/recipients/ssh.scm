@@ -39,27 +39,13 @@
 ;;; can be computed from its SSH host key, before the host even boots.
 
 ;; Raised when an SSH key cannot be read or is not an ed25519 key.
-(define-exception-type &invalid-ssh-key-error &concierge-error
-  make-invalid-ssh-key-error
-  invalid-ssh-key-error?)
-
-(define (invalid-ssh-key-error . irritants)
-  (make-exception
-   (make-invalid-ssh-key-error)
-   (make-exception-with-message "Invalid ed25519 SSH key")
-   (make-exception-with-irritants irritants)))
+(define-concierge-error (invalid-ssh-key-error . irritants)
+  "Invalid ed25519 SSH key"
+  irritants)
 
 ;; Raised when an SSH private key is protected by a passphrase.
-(define-exception-type &encrypted-ssh-key-error &concierge-error
-  make-encrypted-ssh-key-error
-  encrypted-ssh-key-error?)
-
-(define (encrypted-ssh-key-error cipher)
-  (make-exception
-   (make-encrypted-ssh-key-error)
-   (make-exception-with-message
-    "Cannot use an SSH key protected by a passphrase")
-   (make-exception-with-irritants (list cipher))))
+(define-concierge-error (encrypted-ssh-key-error cipher)
+  "Cannot use an SSH key protected by a passphrase")
 
 ;; Return TEXT decoded from standard, padded base64, or #f if it is not
 ;; valid base64.
