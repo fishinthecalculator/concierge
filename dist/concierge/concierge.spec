@@ -27,13 +27,23 @@ Source0:        %{name}-%{version}.tar.xz
 BuildRequires:  autoconf
 BuildRequires:  automake
 BuildRequires:  guile-config
+BuildRequires:  guile-fibers
+BuildRequires:  guile-gnutls
 BuildRequires:  guile-goblins
+BuildRequires:  guile-iroh
+BuildRequires:  guix-lib-guix-records
 BuildRequires:  makeinfo
 BuildRequires:  pkgconfig
 BuildRequires:  pkgconfig(guile-3.0)
 Requires:       guile >= 3.0
 Requires:       guile-config
+Requires:       guile-fibers
+Requires:       guile-gnutls
 Requires:       guile-goblins
+Requires:       guile-iroh
+Requires:       guix-lib-guix-records
+# C.UTF-8, the locale the concierge scripts always use
+Requires:       glibc-locale-base
 
 # Only Guile modules and compiled .go files, nothing to debug
 %define debug_package %{nil}

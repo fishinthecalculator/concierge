@@ -1,4 +1,9 @@
 -------------------------------------------------------------------
+Thu Dec  3 14:14:12 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
+
+- Ship the manual's image as documentation, not in the info directory.
+
+-------------------------------------------------------------------
 Wed Dec  2 21:55:00 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
 
 - Initial package of guile-goblins 0.18.0

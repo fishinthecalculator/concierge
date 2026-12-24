@@ -1,0 +1,15 @@
+<services>
+  <service name="download_url" mode="manual">
+    <param name="url">https://github.com/n0-computer/iroh-c-ffi/archive/refs/tags/v0.101.0.tar.gz</param>
+    <param name="filename">iroh-c-ffi-0.101.0.tar.gz</param>
+  </service>
+  <service name="cargo_vendor" mode="manual">
+    <param name="src">iroh-c-ffi-0.101.0.tar.gz</param>
+    <param name="compression">zst</param>
+    <param name="update">false</param>
+    <param name="respect-lockfile">true</param>
+  </service>
+  <service name="cargo_audit" mode="manual">
+    <param name="src">iroh-c-ffi-0.101.0.tar.gz</param>
+  </service>
+</services>

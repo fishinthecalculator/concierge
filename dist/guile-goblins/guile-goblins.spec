@@ -61,19 +61,20 @@ make GUILE_AUTO_COMPILE=0
 %install
 %make_install
 rm -f %{buildroot}%{_infodir}/dir
+# Ship the manual's image as documentation: only compressed info pages
+# belong in the info directory
+rm -r %{buildroot}%{_infodir}/images
 
 %check
 make GUILE_AUTO_COMPILE=0 check
 
 %files
 %license COPYING
-%doc AUTHORS NEWS README
+%doc AUTHORS NEWS README doc/images
 %{_datadir}/guile/site/3.0/goblins.scm
 %{_datadir}/guile/site/3.0/goblins/
 %{_libdir}/guile/3.0/site-ccache/goblins.go
 %{_libdir}/guile/3.0/site-ccache/goblins/
 %{_infodir}/goblins.info%{?ext_info}
-%dir %{_infodir}/images
-%{_infodir}/images/questie-lamport-diagram.png
 
 %changelog

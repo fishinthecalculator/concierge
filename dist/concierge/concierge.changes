@@ -1,4 +1,12 @@
 -------------------------------------------------------------------
+Thu Dec  3 13:49:53 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
+
+- Require glibc-locale-base for the C.UTF-8 locale, which the scripts
+  now always use so that non-Latin secret names work in any locale
+- Depend on guile-iroh, guix-lib-guix-records, guile-fibers, and
+  guile-gnutls, which concierge uses directly
+
+-------------------------------------------------------------------
 Wed Dec  2 23:41:57 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
 
 - Rename the concierge-daemon program to concierge-store
