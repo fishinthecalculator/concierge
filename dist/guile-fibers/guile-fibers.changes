@@ -1,4 +1,10 @@
 -------------------------------------------------------------------
+Wed Dec  9 23:45:00 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
+
+- Update to 2.0.1:
+  * (fibers io-wakeup) no longer suffers from select(2) limitations.
+
+-------------------------------------------------------------------
 Wed Dec  2 21:00:00 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
 
 - Update to version 2.0.0:

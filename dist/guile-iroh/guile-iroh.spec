@@ -17,7 +17,7 @@
 
 
 Name:           guile-iroh
-Version:        0.2.0
+Version:        0.3.0
 Release:        0
 Summary:        Guile bindings for iroh
 License:        GPL-3.0-or-later
@@ -60,14 +60,12 @@ make GUILE_AUTO_COMPILE=0
 %install
 %make_install
 rm -f %{buildroot}%{_infodir}/dir
-# Makefile.am lists the API fragments in info_TEXINFOS, so 0.2.0 also
-# installs them as standalone manuals; they are @included in guile-iroh.info
-rm %{buildroot}%{_infodir}/{address,connection,endpoint}.info
+# Makefile.am lists the API fragments in info_TEXINFOS, so they are also
+# installed as standalone manuals; they are @included in guile-iroh.info
+rm %{buildroot}%{_infodir}/{address,connection,endpoint,key}.info
 
 %check
-# Upstream 0.2.0 ships no tests: check that the modules load, which
-# dlopens libiroh_c_ffi
-./pre-inst-env guile --no-auto-compile -c '(use-modules (iroh))'
+make GUILE_AUTO_COMPILE=0 check
 
 %files
 %license COPYING

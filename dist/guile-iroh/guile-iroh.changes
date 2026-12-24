@@ -1,4 +1,10 @@
 -------------------------------------------------------------------
+Wed Dec  9 23:40:00 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
+
+- Update to 0.3.0: adds secret keys and connection close bindings.
+- Run the upstream test suite in %check.
+
+-------------------------------------------------------------------
 Thu Dec  3 15:40:00 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
 
 - Initial package of guile-iroh 0.2.0.
