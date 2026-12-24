@@ -71,6 +71,7 @@
                    "tests"
                    ((scheme-file "store")
                     (scheme-file "end-to-end")
+                    (scheme-file "grants")
                     (scheme-file "config-file")
                     (scheme-file "crypto-sealers")
                     (scheme-file "identity")

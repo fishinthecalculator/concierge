@@ -13,7 +13,8 @@
             state-directory
             connect-error?
             connect-error-reason
-            valid-secret-name?))
+            valid-secret-name?
+            valid-grant-label?))
 
 ;; Raised when no state directory is configured.
 (define-exception-type &state-directory-error &concierge-error
@@ -99,3 +100,11 @@ NFC means that two names that look the same are the same string."
   (and (string? name)
        (string=? name (string-normalize-nfc name))
        (every valid-segment? (string-split name #\/))))
+
+(define (valid-grant-label? label)
+  "Return #t if LABEL can label a grant: a non-empty string in Unicode
+normalization form C (NFC), in any script.  Requiring NFC means that two
+labels that look the same are the same string."
+  (and (string? label)
+       (not (string-null? label))
+       (string=? label (string-normalize-nfc label))))

@@ -48,6 +48,7 @@ SOURCES = concierge/store/main.scm \
 
 TESTS = tests/store.scm \
         tests/end-to-end.scm \
+        tests/grants.scm \
         tests/config-file.scm \
         tests/crypto-sealers.scm \
         tests/identity.scm \

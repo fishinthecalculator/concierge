@@ -8,9 +8,11 @@
   #:use-module (goblins actor-lib cell)
   #:use-module (goblins actor-lib common)
   #:use-module (goblins actor-lib joiners)
+  #:use-module (goblins actor-lib methods)
   #:use-module (goblins ocapn captp)
   #:use-module (goblins ocapn ids)
   #:use-module (goblins persistence-store bloblin)
+  #:use-module ((goblins utils crypto) #:select (strong-random-bytes))
   #:use-module (goblins sleep-strategy lru)
   #:use-module (fibers conditions)
   #:use-module (ice-9 match)
@@ -21,29 +23,95 @@
   #:use-module (concierge store netlayers)
   #:use-module (concierge unix-domain-socket)
   #:use-module (concierge utils)
-  #:export (register-store
+  #:export (register-object
+            register-store
+            ^store-front
+            serve-store
             spawn-network-vat
             host-store
             main))
+
+(define (register-object mycapn netlayers object swiss-num)
+  "Register OBJECT with MYCAPN under SWISS-NUM, a bytevector, and return
+a promise for its sturdyrefs, one for each netlayer in NETLAYERS and in
+the same order.
+
+MYCAPN looks swiss numbers up independently of the netlayer, so all the
+sturdyrefs share the number and differ only in their location.  If
+OBJECT is already registered, its sturdyrefs use the number it has.
+This is supposed to be called from the vat of MYCAPN."
+  (define number
+    ($ ($ mycapn 'get-registry) 'register object swiss-num))
+  (on (all-of* (map (lambda (netlayer) (<- netlayer 'our-location))
+                    netlayers))
+      (lambda (locations)
+        (map (lambda (location) (make-ocapn-sturdyref location number))
+             locations))
+      #:promise? #t))
 
 (define (register-store mycapn netlayers store swiss-num)
   "Register STORE with MYCAPN and return a promise for its sturdyrefs,
 one for each netlayer in NETLAYERS and in the same order.
 
 SWISS-NUM is a '^cell' that holds the store's swiss number.  If it is
-empty, mint a new number and keep it there.  MYCAPN looks swiss
-numbers up independently of the netlayer, so all the sturdyrefs share
-the number and differ only in their location.  Reusing it on every
-start keeps earlier sturdyrefs valid as long as the locations stay the
-same.  This is supposed to be called from the vat of MYCAPN."
-  (define number
-    ($ ($ mycapn 'get-registry) 'register store ($ swiss-num)))
+empty, mint a new number and keep it there.  Reusing it on every start
+keeps earlier sturdyrefs valid as long as the locations stay the same.
+This is supposed to be called from the vat of MYCAPN."
+  (define number (or ($ swiss-num) (strong-random-bytes 32)))
   ($ swiss-num number)
-  (on (all-of* (map (lambda (netlayer) (<- netlayer 'our-location))
-                    netlayers))
-      (lambda (locations)
-        (map (lambda (location) (make-ocapn-sturdyref location number))
-             locations))
+  (register-object mycapn netlayers store number))
+
+(define (^store-front _bcom store mycapn netlayers)
+  "Construct the front of STORE, a '^secrets-store' in another vat: the
+object the admin sturdyref designates.  It is not persisted: each start
+spawns a new one, with MYCAPN and NETLAYERS.
+
+Methods:
+'get', 'set', 'compare-and-set', 'remove', 'list', and 'drop-grant':
+Forward to STORE.
+'grant name label': Ask STORE for the grant for NAME and LABEL, register
+it with MYCAPN under the swiss number STORE minted, and return its
+sturdyrefs as strings, one for each netlayer in NETLAYERS.  Return #f
+if there is no secret named NAME."
+  (define (sturdyref-strings grant)
+    (match grant
+      (#f #f)
+      ((swiss-num . object)
+       (on (register-object mycapn netlayers object swiss-num)
+           (lambda (sturdyrefs)
+             (map ocapn-id->string sturdyrefs))
+           #:promise? #t))))
+  (methods
+   ((get name) (<- store 'get name))
+   ((set name value) (<- store 'set name value))
+   ((compare-and-set name expected value)
+    (<- store 'compare-and-set name expected value))
+   ((remove name) (<- store 'remove name))
+   ((list) (<- store 'list))
+   ((grant name label)
+    (on (<- store 'grant name label) sturdyref-strings #:promise? #t))
+   ((drop-grant name label) (<- store 'drop-grant name label))))
+
+(define (serve-store mycapn netlayers store swiss-num)
+  "Serve STORE through a new '^store-front' registered with MYCAPN, and
+register every grant of STORE again under its swiss number.  Return a
+promise for the front's sturdyrefs, one for each netlayer in NETLAYERS
+and in the same order, that settles once every grant is registered.
+
+SWISS-NUM is the '^cell' holding the store's swiss number (see
+'register-store').  This is supposed to be called from the vat of
+MYCAPN."
+  (define front (spawn ^store-front store mycapn netlayers))
+  (define (register-grant pair)
+    (match pair
+      ((number . grant)
+       (register-object mycapn netlayers grant number))))
+  (on (<- store 'grants)
+      (lambda (grants)
+        (on (all-of* (cons (register-store mycapn netlayers front swiss-num)
+                           (map register-grant grants)))
+            car
+            #:promise? #t))
       #:promise? #t))
 
 (define (spawn-network-vat store)
@@ -60,9 +128,10 @@ a '^ghash' of netlayer identities."
 (define* (host-store network-vat store names
                      #:key swiss-num identities intro-socket
                      (error-port (current-error-port)))
-  "Host STORE on the netlayers called NAMES and return its sturdyrefs,
-one for each netlayer and in the same order.  Call it from outside any
-vat: it blocks until the sturdyrefs are ready.
+  "Host STORE on the netlayers called NAMES, through a '^store-front'
+(see 'serve-store'), and return its sturdyrefs, one for each netlayer
+and in the same order.  Call it from outside any vat: it blocks until
+the sturdyrefs are ready and every grant is registered again.
 
 SWISS-NUM and IDENTITIES are the roots of NETWORK-VAT.  When NAMES includes
 unix-domain-socket, start an intro server listening on the file
@@ -83,8 +152,8 @@ INTRO-SOCKET, and report on ERROR-PORT if the netlayer loses it."
                           #:error-port error-port)))
   (await-promise network-vat
     (lambda ()
-      (register-store (apply spawn-mycapn netlayers)
-                      netlayers store swiss-num))))
+      (serve-store (apply spawn-mycapn netlayers)
+                   netlayers store swiss-num))))
 
 (define* (main #:optional cli-state-directory
                #:key max-bloblin-files (netlayers '(iroh))

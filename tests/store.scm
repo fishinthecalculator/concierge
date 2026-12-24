@@ -10,7 +10,9 @@
   #:use-module (concierge unix-domain-socket)
   #:use-module (concierge utils)
   #:use-module (ice-9 exceptions)
+  #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
+  #:use-module ((rnrs bytevectors) #:select (bytevector? bytevector-length))
   #:use-module ((srfi srfi-1) #:select (every filter))
   #:use-module (srfi srfi-64)
   #:use-module (tests actors)
@@ -199,5 +201,137 @@ what each returned, then the final value."
     (list (map (compose ocapn-peer-transport ocapn-sturdyref-peer) first)
           (equal? (car swiss-nums) (cadr swiss-nums))
           (equal? first again))))
+
+(define (spawn-memory-store-vat)
+  "Spawn a persistent vat with a new '^secrets-store', kept in memory.
+Return the vat and the store."
+  (spawn-persistent-vat secrets-env
+                        (lambda ()
+                          (spawn ^secrets-store))
+                        (make-memory-store)))
+
+(define (grant-twice-and-missing)
+  "Grant the same name and label twice, then a missing name.  Return
+whether both grants are equal, whether the swiss number is 32 bytes,
+and the result for the missing name."
+  (receive (vat store) (spawn-memory-store-vat)
+    (with-vat vat
+      ($ store 'set "password" "secret")
+      (match (list ($ store 'grant "password" "db1")
+                   ($ store 'grant "password" "db1"))
+        (((and first (swiss-num . _)) again)
+         (list (equal? first again)
+               (and (bytevector? swiss-num)
+                    (= 32 (bytevector-length swiss-num)))
+               ($ store 'grant "missing" "db1")))))))
+
+(test-equal "grant is idempotent and #f for a missing name"
+  '(#t #t #f)
+  (grant-twice-and-missing))
+
+(define (grant-follows-sets)
+  "Return what a grant reads before and after a set, and whether sending
+it 'set fails."
+  (receive (vat store) (spawn-memory-store-vat)
+    (with-vat vat
+      ($ store 'set "password" "secret")
+      (match ($ store 'grant "password" "db1")
+        ((_ . grant)
+         (define before ($ grant 'get))
+         ($ store 'set "password" "new")
+         (list before
+               ($ grant 'get)
+               (guard (_exception (#t 'failed))
+                 ($ grant 'set "forged"))))))))
+
+(test-equal "a grant follows later sets and has no set"
+  '("secret" "new" failed)
+  (grant-follows-sets))
+
+(define (rejected-labels labels)
+  "Return the labels in LABELS that 'grant' rejects with
+&invalid-grant-label-error."
+  (receive (vat store) (spawn-memory-store-vat)
+    (with-vat vat
+      ($ store 'set "password" "secret")
+      (filter (lambda (label)
+                (guard (exception ((invalid-grant-label-error? exception) #t))
+                  ($ store 'grant "password" label)
+                  #f))
+              labels))))
+
+(test-equal "grant rejects labels that are empty, not strings, or not NFC"
+  (list "" 'db1 #f "pe\u0302che")       ; French peach, decomposed ê (NFD)
+  (rejected-labels (list "" 'db1 #f "pe\u0302che")))
+
+(test-equal "grant accepts labels in any script"
+  '()
+  (rejected-labels '("ვაშლი"            ; Georgian, apple (vashli)
+                     "苹果 香蕉"          ; Chinese, apple banana (pingguo
+                                        ; xiangjiao), with a space
+                     "яблоко"           ; Russian, apple (yabloko)
+                     "تفاح")))          ; Arabic, apple (tuffah)
+
+(define (drop-grant-results)
+  "Grant two labels, drop one twice.  Return what each drop returned and
+how many grants are left."
+  (receive (vat store) (spawn-memory-store-vat)
+    (with-vat vat
+      ($ store 'set "password" "secret")
+      ($ store 'grant "password" "db1")
+      ($ store 'grant "password" "web1")
+      (list ($ store 'drop-grant "password" "db1")
+            ($ store 'drop-grant "password" "db1")
+            ($ store 'drop-grant "missing" "db1")
+            (length ($ store 'grants))))))
+
+(test-equal "drop-grant reports whether the grant existed"
+  '(#t #f #f 1)
+  (drop-grant-results))
+
+(define (remove-drops-grants)
+  "Grant a secret, remove it, and set it again.  Return the grants left
+after the removal and whether a new grant gets a new swiss number."
+  (receive (vat store) (spawn-memory-store-vat)
+    (with-vat vat
+      ($ store 'set "password" "secret")
+      (match ($ store 'grant "password" "db1")
+        ((old-swiss-num . _)
+         ($ store 'remove "password")
+         (define left ($ store 'grants))
+         ($ store 'set "password" "secret")
+         (match ($ store 'grant "password" "db1")
+           ((new-swiss-num . _)
+            (list left (equal? old-swiss-num new-swiss-num)))))))))
+
+(test-equal "remove drops a secret's grants"
+  '(() #f)
+  (remove-drops-grants))
+
+(define (grants-after-restart)
+  "Grant a secret, restart the store from a Bloblin store, and return
+whether 'grants and 'grant still give the same swiss number, and what
+the restored grant reads."
+  (call-with-temporary-directory
+   (lambda (directory)
+     (define swiss-num
+       (receive (vat store) (spawn-store-vat directory)
+         (with-vat vat
+           ($ store 'set "ვაშლი/მსხალი" "secret") ; Georgian, apple/pear
+                                                  ; (vashli/mskhali)
+           (car ($ store 'grant "ვაშლი/მსხალი" "苹果"))))) ; Chinese, apple
+                                                         ; (pingguo)
+     (receive (vat store) (spawn-store-vat directory)
+       (with-vat vat
+         (match ($ store 'grants)
+           (((restored-swiss-num . grant))
+            (list (equal? swiss-num restored-swiss-num)
+                  (equal? swiss-num
+                          (car ($ store 'grant "ვაშლი/მსხალი" "苹果")))
+                  ($ grant 'get)))))))))
+
+(test-equal "grants survive a restart"
+  '(#t #t "secret")
+  (grants-after-restart))
 
 (test-end "store")
