@@ -8,9 +8,6 @@
             unknown-subcommand-error?
             unknown-subcommand-error-subcommand
             unknown-subcommand-error
-            &libp2p-daemon-unreachable-error
-            libp2p-daemon-unreachable-error?
-            libp2p-daemon-unreachable-error
             &unsupported-transport-error
             unsupported-transport-error?
             unsupported-transport-error-transport
@@ -36,18 +33,6 @@
    (make-unknown-subcommand-error subcommand)
    (make-exception-with-message "Unknown subcommand")
    (make-exception-with-irritants (list subcommand))))
-
-;; Raised when the client cannot connect to the libp2p daemon's control
-;; socket, for example because the daemon is not running.
-(define-exception-type &libp2p-daemon-unreachable-error &concierge-error
-  make-libp2p-daemon-unreachable-error
-  libp2p-daemon-unreachable-error?)
-
-(define (libp2p-daemon-unreachable-error reason)
-  (make-exception
-   (make-libp2p-daemon-unreachable-error)
-   (make-exception-with-message "Cannot reach the libp2p daemon")
-   (make-exception-with-irritants (list reason))))
 
 ;; Raised when the store's sturdyref uses a transport the client has no
 ;; netlayer for.

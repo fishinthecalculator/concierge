@@ -50,6 +50,7 @@
                   (scheme-file "netlayers")
                   (scheme-file "intro-server")))
                (directory "main" ((scheme-file "errors")))
+               (directory "netlayer" ((scheme-file "iroh")))
                (scheme-file "errors")
                (scheme-file "main")
                (scheme-file "actors")

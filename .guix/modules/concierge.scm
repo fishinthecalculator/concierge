@@ -13,11 +13,30 @@
                 #:prefix license:)
   #:use-module (guix packages)
   #:use-module (guix utils)
+  #:use-module (guix-guile-iroh)
   #:use-module (guix-lib-guix-records)
   #:use-module (srfi srfi-1))
 
 (define %source-dir
   (dirname (dirname (current-source-directory))))
+
+;; guile-iroh with secret key generation and close bindings, from
+;; https://codeberg.org/fishinthecalculator/guile-iroh/pulls/1.
+(define guile-iroh/pull-1
+  (let ((commit "70a8cbe2ab43a60d52ff9e3161edbfeada624299")
+        (revision "1"))
+    (package
+      (inherit guile-iroh)
+      (version (git-version "0.2.0" revision commit))
+      (source
+       (origin
+         (method git-fetch)
+         (uri (git-reference
+               (url "https://codeberg.org/fishinthecalculator/guile-iroh.git")
+               (commit commit)))
+         (file-name (git-file-name "guile-iroh" version))
+         (sha256
+          (base32 "0zyjj726513jnxq59fjc4lmmfilzccxxrvvhwjxj9cm2kmhdxww6")))))))
 
 ;; From https://guix.gnu.org/en/blog/2023/from-development-environments-to-continuous-integrationthe-ultimate-guide-to-software-development-with-guix/
 (define vcs-file?
@@ -94,7 +113,8 @@
           texinfo))
    (inputs (list guile-3.0-latest))
    (propagated-inputs
-    (list guile-config guile-goblins guix-lib-guix-records.git))
+    (list guile-config guile-goblins guile-iroh/pull-1
+          guix-lib-guix-records.git))
    (synopsis "Secrets store built on Spritely Goblins")
    (description "Concierge is a secrets store built on Spritely Goblins.  The
 @command{concierge-store} program keeps secrets in persistent actors, and

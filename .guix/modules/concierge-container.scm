@@ -9,7 +9,6 @@
   #:use-module (gnu services base)
   #:use-module (gnu services desktop)
   #:use-module (gnu services networking)
-  #:use-module (small-guix services spritely)
   #:use-module (concierge))
 
 (define-public concierge-system
@@ -29,5 +28,4 @@
       (modify-services %base-services
         (delete guix-service-type))
       (list
-       (service dhcp-client-service-type)
-       (service spritely-libp2p-daemon-service-type))))))
+       (service dhcp-client-service-type))))))

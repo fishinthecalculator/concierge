@@ -62,8 +62,8 @@ they linger on disk.  The default is to keep every file."))
          (test (lambda (value)
                  (and (pair? value)
                       (every (cut memq <> supported-netlayers) value))))
-         (example "libp2p")
-         (default '(libp2p))
+         (example "iroh")
+         (default '(iroh))
          (synopsis "A netlayer to host the store on.  Repeat it to use several.")
          (description (string-append
                        "An OCapN netlayer clients can use to reach the store.
@@ -71,7 +71,7 @@ Repeat the option to host the store on several netlayers at once.
 Supported netlayers: "
                        (string-join (map symbol->string supported-netlayers)
                                     ", ")
-                       ".  The default is libp2p.")))
+                       ".  The default is iroh.")))
         (switch
          (name 'list-netlayers)
          (test boolean?)

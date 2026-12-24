@@ -6,21 +6,21 @@
   #:use-module (config)
   #:use-module (goblins)
   #:use-module ((goblins actor-lib timers) #:select ((timeout . timeout-vow)))
-  #:use-module (goblins ocapn netlayer libp2p)
   #:use-module (goblins ocapn netlayer unix-domain-socket)
   #:use-module (goblins ocapn captp)
   #:use-module ((goblins ocapn captp-types) #:select (captp-session-severed?))
   #:use-module (goblins ocapn ids)
+  #:use-module ((iroh) #:select (generate-secret-key))
   #:use-module (concierge await)
   #:use-module (concierge config-file)
   #:use-module (concierge errors)
   #:use-module (concierge main errors)
+  #:use-module (concierge netlayer iroh)
   #:use-module (concierge unix-domain-socket)
-  #:use-module (concierge utils)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:export (%default-timeout
-            spawn-libp2p-netlayer
+            spawn-iroh-netlayer
             spawn-unix-domain-socket-netlayer
             get-secret
             set-secret
@@ -32,22 +32,13 @@
 ;; the store and the answer to its request, together.
 (define %default-timeout 60)
 
-(define (spawn-libp2p-netlayer vat . args)
-  "Spawn a ^libp2p-netlayer in VAT, passing ARGS to its constructor, and
-return it.  Raise &libp2p-daemon-unreachable-error if the libp2p daemon's
-control socket refuses the connection.
+(define (spawn-iroh-netlayer vat)
+  "Spawn a ^iroh-netlayer with a new identity in VAT and return it.
 
-The error is caught inside the vat turn: an exception that escapes the
-turn makes the vat print a backtrace."
-  (match (with-vat vat
-           (guard (exception
-                   ((connect-error? exception)
-                    (libp2p-daemon-unreachable-error
-                     (connect-error-reason exception))))
-             (apply spawn ^libp2p-netlayer args)))
-    ((? libp2p-daemon-unreachable-error? exception)
-     (raise-exception exception))
-    (netlayer netlayer)))
+The client only dials, so its location needs no relay URL and the
+netlayer doesn't wait for one."
+  (with-vat vat
+    (spawn ^iroh-netlayer (generate-secret-key) #:online-timeout-ms 0)))
 
 (define (spawn-unix-domain-socket-netlayer vat intro-socket)
   "Spawn a ^unix-domain-socket-netlayer in VAT, connected to the intro
@@ -68,8 +59,8 @@ CONFIG-FILE, and return it.  Raise
 &unsupported-transport-error if the client has no netlayer for its
 transport."
   (match (ocapn-peer-transport (ocapn-sturdyref-peer sturdyref))
-    ('libp2p
-     (spawn-libp2p-netlayer vat))
+    ('iroh
+     (spawn-iroh-netlayer vat))
     ('unix-domain-socket
      (spawn-unix-domain-socket-netlayer
       vat
@@ -225,8 +216,7 @@ no store was given."
                         config-file)
   "Run SUBCOMMAND against the store at SECRETS-STORE-SREF-ARG and return
 its exit code.  Return 2 if a concierge error, such as an unreachable
-libp2p daemon or intro server or a broken CONFIG-FILE, prevents
-connecting."
+intro server or a broken CONFIG-FILE, prevents connecting."
   (guard (exception
           ((concierge-error? exception)
            (format (current-error-port) "~a\n"

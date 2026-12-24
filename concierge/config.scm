@@ -29,7 +29,7 @@
                  (value value)))
       ;; guile-config also runs the test on the #f default.
       (test (lambda (value) (or (not value) (string? value))))
-      (example "ocapn://QmaF3aMLKJwLMNjiiKTiCiSG7zo4QVBYY4QhnuWR3bXvy9.libp2p/s/zu-WX43PsmLLSm4UFC7koQkfo9415nP1wRji6Ot8ukw")
+      (example "ocapn://ee9da4d450d0a4f4428215dd266014804958dbfca7873abbfacaad3b14f48fb2.iroh/s/0Gw1T0I4y5_kp5UxnGL1I6i82apOOMNctA4Xobo1dj8?relay=https%3A%2F%2Feuc1-1.relay.n0.iroh.link.%2F")
       (default #f)
       (synopsis "The sturdyref of the secrets store.")
       (description "The sturdyref of the secrets store, as an OCapN URL."))

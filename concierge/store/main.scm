@@ -48,31 +48,29 @@ same.  This is supposed to be called from the vat of MYCAPN."
 
 (define (spawn-network-vat store)
   "Spawn the network vat, persisted in STORE, or restore it from there.
-Return the vat and its roots: a '^cell' for the libp2p netlayer, a
-'^cell' for the store's swiss number, and a '^ghash' of netlayer
-identities."
+Return the vat and its roots: a '^cell' for the store's swiss number and
+a '^ghash' of netlayer identities."
   (spawn-persistent-vat
    (persistence-env-compose common-env netlayers-env)
    (lambda ()
-     (values (spawn ^cell) (spawn ^cell) (spawn ^ghash)))
+     (values (spawn ^cell) (spawn ^ghash)))
    store
    #:name 'network))
 
 (define* (host-store network-vat store names
-                     #:key libp2p-netlayer swiss-num identities intro-socket
+                     #:key swiss-num identities intro-socket
                      (error-port (current-error-port)))
   "Host STORE on the netlayers called NAMES and return its sturdyrefs,
 one for each netlayer and in the same order.  Call it from outside any
 vat: it blocks until the sturdyrefs are ready.
 
-LIBP2P-NETLAYER, SWISS-NUM, and IDENTITIES are the roots of
-NETWORK-VAT.  When NAMES includes
+SWISS-NUM and IDENTITIES are the roots of NETWORK-VAT.  When NAMES includes
 unix-domain-socket, start an intro server listening on the file
 INTRO-SOCKET, and report on ERROR-PORT if the netlayer loses it."
   (define netlayers
     (with-vat network-vat
       (map (lambda (name)
-             (netlayer-for name libp2p-netlayer identities))
+             (netlayer-for name identities))
            names)))
   (match (assq 'unix-domain-socket (map cons names netlayers))
     (#f #t)
@@ -89,7 +87,7 @@ INTRO-SOCKET, and report on ERROR-PORT if the netlayer loses it."
                       netlayers store swiss-num))))
 
 (define* (main #:optional cli-state-directory
-               #:key max-bloblin-files (netlayers '(libp2p))
+               #:key max-bloblin-files (netlayers '(iroh))
                (config-file (config-file-location 'concierge-store))
                (output-port (current-output-port)))
   "Host the secrets store on NETLAYERS, a non-empty list of names from
@@ -101,8 +99,8 @@ when NETLAYERS includes unix-domain-socket, for the intro socket (see
 'intro-socket-file').
 
 The secrets live in their own vat with sleepy actors, so idle secrets
-stay on disk.  The network vat keeps the store's swiss number, the
-netlayers' identities, and the libp2p netlayer."
+stay on disk.  The network vat keeps the store's swiss number and the
+netlayers' identities."
   (define directory (state-directory cli-state-directory))
   (define (store-in name)
     (make-bloblin-store (string-append directory "/" name)
@@ -116,7 +114,7 @@ netlayers' identities, and the libp2p netlayer."
      (store-in "secrets")
      #:name 'secrets
      #:sleep-strategy (sleep:lru)))
-  (define-values (network-vat libp2p-netlayer swiss-num identities)
+  (define-values (network-vat swiss-num identities)
     (spawn-network-vat (store-in "network")))
   (define intro-socket
     (and (memq 'unix-domain-socket netlayers)
@@ -128,7 +126,6 @@ netlayers' identities, and the libp2p netlayer."
    (lambda (sref)
      (format output-port "Connect to: ~a\n" (ocapn-id->string sref)))
    (host-store network-vat store netlayers
-               #:libp2p-netlayer libp2p-netlayer
                #:swiss-num swiss-num
                #:identities identities
                #:intro-socket intro-socket))

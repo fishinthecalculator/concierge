@@ -44,9 +44,6 @@ concierge-store program keeps secrets in persistent actors, and the
 concierge client gets, sets, lists, and removes them remotely over
 OCapN.
 
-The libp2p netlayer needs an external Spritely libp2p daemon at
-runtime.
-
 %prep
 %autosetup -p1
 

@@ -31,6 +31,7 @@ SOURCES = concierge/store/main.scm \
           concierge/store/intro-server.scm \
           concierge/main/errors.scm \
           concierge/errors.scm \
+          concierge/netlayer/iroh.scm \
           concierge/main.scm \
           concierge/actors.scm \
           concierge/await.scm \
