@@ -188,10 +188,13 @@ after PROGRAM.  Return the default configuration if FILE is #f.  Let
 other failure, including a file whose last expression is not a record
 of that type."
   (define (load)
+    ;; Like Guile's own source files, configuration files are UTF-8
+    ;; whatever the locale, so non-Latin text reads the same everywhere.
     (call-with-input-file file
       (lambda (port)
         (eval-forms (language-reader (file-language file))
-                    port (make-config-module)))))
+                    port (make-config-module)))
+      #:encoding "UTF-8"))
   (match file
     (#f (default-config program))
     (_

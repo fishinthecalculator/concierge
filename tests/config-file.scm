@@ -18,7 +18,8 @@
      (define file (string-append directory "/" name))
      (call-with-output-file file
        (lambda (port)
-         (display content port)))
+         (display content port))
+       #:encoding "UTF-8")
      (proc file))))
 
 (define (raised-predicate thunk)
@@ -158,5 +159,21 @@
   (match-config-error
    (run-client-with-config "(concierge")
    "Cannot load the configuration file"))
+
+(define (load-under-latin-1 file)
+  "Load FILE as the client's configuration file while the default port
+encoding, which comes from the locale, is Latin-1, and return its intro
+socket."
+  (with-fluids ((%default-port-encoding "ISO-8859-1"))
+    (configured-intro-socket (load-config-file 'concierge file))))
+
+(test-equal "a configuration file is read as UTF-8 whatever the locale"
+  "/run/ვაშლი/intro.sock"
+  (call-with-config-file "concierge.scm"
+      "(concierge
+        (netlayers
+         `((uds . ,(uds-config
+                    (intro-socket \"/run/ვაშლი/intro.sock\"))))))"
+    load-under-latin-1))
 
 (test-end "config-file")

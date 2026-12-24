@@ -1,8 +1,17 @@
-#!@GUILE@ \
---no-auto-compile -s
+#!/bin/sh
+# Guile decodes the command line, environment variables, and file names
+# with the locale's encoding before any Scheme code runs.  Under a
+# non-UTF-8 locale, such as C or an empty environment, or a UTF-8 locale
+# whose files glibc can't find, non-ASCII text like a non-Latin secret
+# name turns into "?".  The locale only matters to concierge for its
+# encoding, so always use C.UTF-8.  Set LC_ALL, because it overrides
+# LC_CTYPE and LANG.
+export LC_ALL=C.UTF-8
+exec @GUILE@ --no-auto-compile -s "$0" "$@"
 !#
 ;;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;;; Copyright © 2024 Giacomo Leidi <goodoldpaul@autistici.org>
+;;; Copyright © 2026 SUSE LLC
 
 (define-module (concierge)
   #:use-module (config)
