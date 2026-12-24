@@ -784,4 +784,127 @@ fetch."
   '(quit (1))
   (parse-arguments "grant" "password" ""))
 
+;;; The exec subcommand.
+
+(define (enliven-grant name)
+  "Grant the label exec access to the secret NAME and return a vow for
+the grant, enlivened from the client vat."
+  (define sref (grant-sref name "exec"))
+  (with-vat client-vat
+    (<- client-mycapn 'enliven sref)))
+
+(define (client-fetch-environment variables)
+  "Run fetch-environment from the client vat for VARIABLES, an alist from
+variable names to secret names.  Return its alist, or the description
+of the exception it raises."
+  (guard (exception
+          ((concierge-error? exception) (describe-exception exception)))
+    (fetch-environment client-vat
+                       (map (match-lambda
+                              ((variable . name)
+                               (cons variable (enliven-grant name))))
+                            variables)
+                       unseal)))
+
+(client-set "exec/token" (string->utf8 "token"))
+;; Georgian, apple (vashli).
+(client-set "exec/ვაშლი" (string->utf8 "ვაშლი"))
+(client-set "exec/nul" #vu8(97 0 98))
+;; French, peach (pêche), in Latin-1, which is not valid UTF-8.
+(client-set "exec/latin-1" #vu8(112 234 99 104 101))
+
+(test-equal "fetch-environment opens every grant, in order"
+  ;; Russian, apple (yabloko), as a variable name.
+  '(("TOKEN" . "token") ("яблоко" . "ვაშლი") ("PASSWORD" . "secret"))
+  (client-fetch-environment '(("TOKEN" . "exec/token")
+                              ("яблоко" . "exec/ვაშლი")
+                              ("PASSWORD" . "password"))))
+
+(test-equal "fetch-environment fails if one grant among several fails"
+  "Cannot fetch the secret for the variable: THEIRS: Cannot unseal: the \
+value is not sealed for this unsealer, or was changed."
+  (client-fetch-environment '(("TOKEN" . "exec/token")
+                              ("THEIRS" . "theirs"))))
+
+(test-equal "fetch-environment refuses a value with a NUL byte"
+  "Cannot put the secret in the environment variable: NUL: it contains \
+a NUL byte."
+  (client-fetch-environment '(("TOKEN" . "exec/token")
+                              ("NUL" . "exec/nul"))))
+
+(test-equal "fetch-environment refuses a value that is not UTF-8"
+  "Cannot put the secret in the environment variable: LATIN: it is not \
+valid UTF-8."
+  (client-fetch-environment '(("LATIN" . "exec/latin-1"))))
+
+(test-equal "exec-environment replaces and adds variables"
+  '("HOME=/root" "PATH=/bin" "TOKEN=new" "яблоко=ვაშლი")
+  (exec-environment '("TOKEN=old" "HOME=/root" "PATH=/bin")
+                    '(("TOKEN" . "new") ("яблоко" . "ვაშლი"))))
+
+(define (split-command . args)
+  "Return what split-exec-command returns for ARGS, as a list."
+  (receive (options command)
+      (split-exec-command args)
+    (list options command)))
+
+(test-equal "exec's command line is split at its first --"
+  '(("concierge" "exec" "--env=A=x")
+    ("env" "--" "-i"))
+  (split-command "concierge" "exec" "--env=A=x" "--" "env" "--" "-i"))
+
+(test-equal "a command line without -- has no command"
+  '(("concierge" "exec" "--env=A=x") ())
+  (split-command "concierge" "exec" "--env=A=x"))
+
+(test-equal "other subcommands keep their --"
+  '(("concierge" "get" "--" "password") ())
+  (split-command "concierge" "get" "--" "password"))
+
+(define (parse-exec-env . arguments)
+  "Return the --env option 'concierge exec ARGUMENTS...' parses to, or
+'(quit (1)) if guile-config rejects it."
+  (guard (exception
+          ((eq? (exception-kind exception) 'quit)
+           (list (exception-kind exception) (exception-args exception))))
+    (parameterize ((current-error-port (open-output-string)))
+      (option-ref (getopt-config-auto (cons* "concierge" "exec" arguments)
+                                      %configuration)
+                  'env))))
+
+(test-equal "--env is split at the first =, so sturdyrefs keep theirs"
+  ;; Russian, apple (yabloko), as a variable name.
+  '(("TOKEN" . "ocapn://x.iroh/s/y?addr=1.2.3.4:5&relay=z")
+    ("яблоко" . "ocapn://store.fake/s/x"))
+  (parse-exec-env "--env=TOKEN=ocapn://x.iroh/s/y?addr=1.2.3.4:5&relay=z"
+                  "--env=яблоко=ocapn://store.fake/s/x"))
+
+(test-equal "--env rejects a missing name or grant, and a name given twice"
+  (make-list 4 '(quit (1)))
+  (list (parse-exec-env "--env=TOKEN")
+        (parse-exec-env "--env==ocapn://store.fake/s/x")
+        (parse-exec-env "--env=TOKEN=")
+        (parse-exec-env "--env=A=ocapn://store.fake/s/x"
+                        "--env=A=ocapn://store.fake/s/y")))
+
+(define (run-exec-command arguments command)
+  "Run 'concierge exec ARGUMENTS... -- COMMAND...' through parse-options.
+Return the exit code and what was printed to stderr."
+  (exit-code-and-errors
+   (lambda (error-port)
+     (parameterize ((current-error-port error-port))
+       (parse-options
+        (getopt-config-auto (cons* "concierge" "exec" arguments)
+                            %configuration)
+        #:command command)))))
+
+(test-equal "exec fails without --env or a program, and for an unknown program"
+  '((2 "No grant given: pass --env=VARIABLE=GRANT.\n")
+    (2 "No program given: pass -- PROGRAM [ARGUMENT]... last.\n")
+    (2 "Cannot run the program: no-such-program: not found in $PATH.\n"))
+  (list (run-exec-command '() '("true"))
+        (run-exec-command '("--env=A=ocapn://store.fake/s/x") '())
+        (run-exec-command '("--env=A=ocapn://store.fake/s/x")
+                          '("no-such-program"))))
+
 (test-end "end-to-end")

@@ -12,8 +12,30 @@
   #:use-module (concierge utils)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 match)
+  #:use-module (ice-9 receive)
   #:export (%configuration
+            split-exec-command
             parse-options))
+
+;; Return TEXT, a --env value, as a pair of the variable's name and the
+;; grant's sturdyref, split at the first "=": a name has none, but a
+;; sturdyref can.  Return TEXT itself if it has no "=".
+(define (env-option->pair text)
+  (match (string-index text #\=)
+    (#f text)
+    (index (cons (substring text 0 index) (substring text (1+ index))))))
+
+;; Return #t if ENV, the handled --env values, is a list of pairs of a
+;; valid variable name and a non-empty sturdyref, with no name twice.
+(define (valid-env-options? env)
+  (define (valid-pair? value)
+    (match value
+      (((? valid-environment-variable-name?) . (? string? grant))
+       (not (string-null? grant)))
+      (_ #f)))
+  (and (list? env)
+       (every valid-pair? env)
+       (= (length env) (length (delete-duplicates (map car env))))))
 
 (define %configuration
   (configuration
@@ -212,6 +234,24 @@
       (synopsis "Fetch a secret through a read-only grant.")
       (description "Usage: concierge fetch --grant=GRANT [--output=FILE [--owner=USER] [--group=GROUP] [--mode=MODE]].  Exit codes: 0 on success, 1 for an invalid command line, and 2 if fetching, opening, or writing the value fails."))
      (configuration
+      (name 'exec)
+      (wanted '((keywords . (timeout identity-directory ssh-host-key))))
+      (keywords
+       (list
+        (setting
+         (name 'env)
+         (merge-strategy cons)
+         (handler (lambda (value)
+                    (map env-option->pair
+                         (if (list? value) value (list value)))))
+         (test valid-env-options?)
+         (example "DB_PASSWORD=ocapn://ee9da4d450d0a4f4428215dd266014804958dbfca7873abbfacaad3b14f48fb2.iroh/s/9h1kFZf3k6sV8ZqXyQ0m8m0d1oJ6c4V0r3sQx8yHn3U?relay=https%3A%2F%2Feuc1-1.relay.n0.iroh.link.%2F")
+         (default '())
+         (synopsis "Set VARIABLE to the secret GRANT gives access to.  Repeat it for several.")
+         (description "VARIABLE, the name of an environment variable, then =, then the sturdyref of a read-only grant.  Each VARIABLE can be given once.  A variable of the same name in concierge's environment is replaced."))))
+      (synopsis "Run a program with secrets in its environment.")
+      (description "Usage: concierge exec --env=VARIABLE=GRANT... -- PROGRAM [ARGUMENT]...  Fetch the secret of every GRANT over one connection per store, open them, and replace concierge with PROGRAM, searched in $PATH unless it has a slash, with each VARIABLE set to its secret.  The values only exist in memory, but PROGRAM's children inherit them, and the owner of PROGRAM's process and root can read them in /proc.  A value with a NUL byte or invalid UTF-8 cannot be put in the environment.  Nothing runs unless every secret is fetched.  The command does not return on success.  Exit codes: 1 for an invalid command line, and 2 if a secret cannot be fetched, opened, or put in the environment, or PROGRAM cannot be run."))
+     (configuration
       (name 'identity)
       (wanted '((keywords . (identity-directory ssh-host-key))))
       (synopsis "Print this identity's public key, to use with --recipient.")
@@ -227,10 +267,29 @@
    (license %license)
    (author %author)))
 
-(define (parse-options options)
-  (define command (full-command options))
-  (match command
+(define (split-exec-command args)
+  "Return two values: ARGS, a command line, and the list of the program
+and arguments for 'exec'.  If the subcommand is \"exec\", ARGS is cut
+at its first \"--\" and the list is what follows it: guile-config
+would drop those surplus arguments.  Otherwise, ARGS is returned whole
+with the empty list."
+  (match args
+    ((program "exec" . rest)
+     (receive (options command)
+         (break (lambda (arg) (string=? arg "--")) rest)
+       (values (cons* program "exec" options)
+               (match command
+                 (() '())
+                 ((_separator . command) command)))))
+    (_ (values args '()))))
+
+(define* (parse-options options #:key (command '()))
+  "Run the subcommand selected by OPTIONS, a command line parsed by
+guile-config, or print the help if there is none.  COMMAND is the program and arguments for
+'exec' (see 'split-exec-command').  Return the exit code."
+  (define full (full-command options))
+  (match full
    (("concierge")
     (emit-help options))
    (_
-    (main (second command) options))))
+    (main (second full) options #:command command))))

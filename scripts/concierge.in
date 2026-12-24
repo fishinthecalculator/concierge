@@ -15,10 +15,13 @@ exec @GUILE@ --no-auto-compile -s "$0" "$@"
 
 (define-module (concierge)
   #:use-module (config)
-  #:use-module (concierge config))
+  #:use-module (concierge config)
+  #:use-module (ice-9 receive))
 
 (define* (main #:optional (args (command-line)))
-  (define options (getopt-config-auto args %configuration))
-  (exit (parse-options options)))
+  (receive (options-args command)
+      (split-exec-command args)
+    (exit (parse-options (getopt-config-auto options-args %configuration)
+                         #:command command))))
 
 (main)

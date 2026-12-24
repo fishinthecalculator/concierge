@@ -41,7 +41,19 @@
             unknown-user-error
             &unknown-group-error
             unknown-group-error?
-            unknown-group-error))
+            unknown-group-error
+            &grant-fetch-error
+            grant-fetch-error?
+            grant-fetch-error-variable
+            grant-fetch-error
+            &environment-value-error
+            environment-value-error?
+            environment-value-error-variable
+            environment-value-error
+            &program-error
+            program-error?
+            program-error-program
+            program-error))
 
 ;;; Exception types raised by the client in (concierge main).
 
@@ -194,3 +206,48 @@ because of REASON, a string such as \"Permission denied\"."
    (make-unknown-group-error)
    (make-exception-with-message "Unknown group")
    (make-exception-with-irritants (list group))))
+
+;; Raised when 'exec' cannot fetch or open the secret for a variable.
+(define-exception-type &grant-fetch-error &concierge-error
+  make-grant-fetch-error
+  grant-fetch-error?
+  (variable grant-fetch-error-variable))
+
+(define (grant-fetch-error variable reason)
+  "Return a &grant-fetch-error for the environment variable VARIABLE,
+whose grant could not be fetched or opened because of REASON, a
+string."
+  (make-exception
+   (make-grant-fetch-error variable)
+   (make-exception-with-message "Cannot fetch the secret for the variable")
+   (make-exception-with-irritants (list variable reason))))
+
+;; Raised when a secret's value cannot be the value of an environment
+;; variable.
+(define-exception-type &environment-value-error &concierge-error
+  make-environment-value-error
+  environment-value-error?
+  (variable environment-value-error-variable))
+
+(define (environment-value-error variable reason)
+  "Return an &environment-value-error for the environment variable
+VARIABLE, whose secret cannot be put in the environment because of
+REASON, a string such as \"it contains a NUL byte\"."
+  (make-exception
+   (make-environment-value-error variable)
+   (make-exception-with-message "Cannot put the secret in the environment variable")
+   (make-exception-with-irritants (list variable reason))))
+
+;; Raised when 'exec' cannot find or run its program.
+(define-exception-type &program-error &concierge-error
+  make-program-error
+  program-error?
+  (program program-error-program))
+
+(define (program-error program reason)
+  "Return a &program-error for PROGRAM, which cannot be run because of
+REASON, a string such as \"Permission denied\"."
+  (make-exception
+   (make-program-error program)
+   (make-exception-with-message "Cannot run the program")
+   (make-exception-with-irritants (list program reason))))

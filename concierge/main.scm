@@ -5,6 +5,7 @@
 (define-module (concierge main)
   #:use-module (config)
   #:use-module (goblins)
+  #:use-module ((goblins actor-lib joiners) #:select (all-of*))
   #:use-module ((goblins actor-lib timers) #:select ((timeout . timeout-vow)))
   #:use-module (goblins ocapn netlayer unix-domain-socket)
   #:use-module (goblins ocapn captp)
@@ -26,7 +27,8 @@
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
-  #:use-module ((rnrs bytevectors) #:select (bytevector?))
+  #:use-module ((rnrs bytevectors)
+                #:select (bytevector? bytevector->u8-list utf8->string))
   #:use-module (srfi srfi-1)
   #:export (%default-timeout
             spawn-iroh-netlayer
@@ -41,6 +43,9 @@
             drop-grant
             resolve-recipients
             print-identity
+            valid-environment-variable-name?
+            fetch-environment
+            exec-environment
             main))
 
 ;; How many seconds the client waits, by default, for the connection to
@@ -486,11 +491,13 @@ procedure is supposed to be called inside its vat.  Return 0."
 (define* (main subcommand options
                #:key
                (config-file (config-file-location 'concierge))
-               (recipients-file (config-file-location 'concierge-recipients)))
+               (recipients-file (config-file-location 'concierge-recipients))
+               (command '()))
   "Run SUBCOMMAND with OPTIONS and return its exit code.  CONFIG-FILE is
 the configuration file and RECIPIENTS-FILE the recipients file, or #f
-for none.  Return 2 without connecting if SUBCOMMAND needs a store and
-none was given."
+for none.  COMMAND is the program and arguments 'exec' runs, the list
+of strings after \"--\" on its command line.  Return 2 without
+connecting if SUBCOMMAND needs a store and none was given."
   (define secrets-store-sref-arg (option-ref options 'store))
   (match (list subcommand secrets-store-sref-arg)
     (("identity" _)
@@ -508,6 +515,11 @@ none was given."
      (report-errors
       (lambda ()
         (run-fetch options config-file))))
+    ;; 'exec' takes grants, not a store.
+    (("exec" _)
+     (report-errors
+      (lambda ()
+        (run-exec options command config-file))))
     ((_ #f)
      (format (current-error-port)
              "No store given: pass --store=<sturdyref>.\n")
@@ -545,25 +557,45 @@ none was given."
        (entry (group:gid entry))))
     (id id)))
 
+;; Return a vat and a list of vows for the objects at SREF-ARGS,
+;; sturdyref strings, enlivened from that vat through one mycapn with one
+;; netlayer for each of their transports, configured by CONFIG-FILE.
+;; mycapn opens one session per peer, so sturdyrefs for objects of the
+;; same store share a connection.
+(define (enliven-all sref-args config-file)
+  (define vat
+    (spawn-vat))
+  (define sturdyrefs
+    (map string->ocapn-id sref-args))
+  (define (transport sturdyref)
+    (ocapn-peer-transport (ocapn-sturdyref-peer sturdyref)))
+  (define netlayers
+    (map (lambda (sturdyref)
+           (spawn-netlayer-for vat sturdyref config-file))
+         (delete-duplicates sturdyrefs
+                            (lambda (a b)
+                              (eq? (transport a) (transport b))))))
+  (define mycapn
+    (with-vat vat
+      (apply spawn-mycapn netlayers)))
+  (for-each (lambda (sref-arg)
+              (format (current-error-port)
+                      "Connecting to the store on ~a, this can take a while.\n"
+                      sref-arg))
+            (delete-duplicates sref-args))
+  (values vat
+          (with-vat vat
+            (map (lambda (sturdyref)
+                   (<- mycapn 'enliven sturdyref))
+                 sturdyrefs))))
+
 ;; Return a vat and a vow for the object at SREF-ARG, a sturdyref string,
 ;; enlivened from that vat through a netlayer for its transport,
 ;; configured by CONFIG-FILE.
 (define (enliven sref-arg config-file)
-  (define vat
-    (spawn-vat))
-  (define sturdyref
-    (string->ocapn-id sref-arg))
-  (define netlayer
-    (spawn-netlayer-for vat sturdyref config-file))
-  (define mycapn
-    (with-vat vat
-      (spawn-mycapn netlayer)))
-  (format (current-error-port)
-          "Connecting to the store on ~a, this can take a while.\n"
-          sref-arg)
-  (values vat
-          (with-vat vat
-            (<- mycapn 'enliven sturdyref))))
+  (receive (vat vows)
+      (enliven-all (list sref-arg) config-file)
+    (values vat (car vows))))
 
 (define (run-fetch options config-file)
   "Run the 'fetch' subcommand with OPTIONS and return its exit code."
@@ -597,6 +629,141 @@ none was given."
              "--owner, --group, and --mode need --output.\n")
      2)
     (_ (fetch))))
+
+;;; The exec subcommand.
+
+(define (valid-environment-variable-name? name)
+  "Return #t if NAME is a string that can name an environment variable:
+it is not empty and has no \"=\" or NUL character.  Names are bytes to
+the system, so any script is fine."
+  (and (string? name)
+       (not (string-null? name))
+       (not (string-index name (char-set #\= #\nul)))))
+
+;; Return VALUE, a secret's bytevector, as a string to give VARIABLE.
+;; Raise &environment-value-error if it contains a NUL byte or is not
+;; valid UTF-8: an environment variable cannot hold it.
+(define (environment-value variable value)
+  (match (find zero? (bytevector->u8-list value))
+    (0 (raise-exception
+        (environment-value-error variable "it contains a NUL byte")))
+    (#f (guard (exception
+                ((eq? (exception-kind exception) 'decoding-error)
+                 (raise-exception
+                  (environment-value-error variable
+                                           "it is not valid UTF-8"))))
+          (utf8->string value)))))
+
+;; Return the description of EXCEPTION, without its final period, to
+;; use as the reason of another exception.
+(define (exception-reason exception)
+  (match (describe-exception exception)
+    ((? string? description) (string-trim-right description #\.))
+    (_ (format #f "~a" exception))))
+
+(define* (fetch-environment vat grant-vows unseal
+                            #:key (timeout %default-timeout))
+  "Fetch, using VAT, the secrets GRANT-VOWS give access to, all at once,
+and open them with the crypto unsealer UNSEAL.  GRANT-VOWS is an alist
+from the name of an environment variable to a vow for a read-only
+grant.  Block until every value has arrived, for at most TIMEOUT
+seconds in all.
+
+Return an alist from each name to its value, a string, in the order of
+GRANT-VOWS.  Raise &grant-fetch-error, naming the variable, if a grant
+cannot be fetched or its value opened, and &environment-value-error if
+a value contains a NUL byte or is not valid UTF-8."
+  (define (fetch variable grant-vow)
+    (on (on (unless-severed grant-vow
+              (lambda ()
+                (<- grant-vow 'get))
+              #:timeout timeout)
+            (lambda (sealed-value)
+              (on (<- unseal sealed-value) envelope-value #:promise? #t))
+            #:promise? #t)
+        (lambda (value)
+          (cons variable (environment-value variable value)))
+        #:catch
+        (lambda (exception)
+          (raise-exception
+           (grant-fetch-error variable (exception-reason exception))))
+        #:promise? #t))
+  ;; Every fetch starts in this turn, so their timeouts end together.
+  (await-promise vat
+    (lambda ()
+      (all-of* (map (match-lambda
+                      ((variable . grant-vow) (fetch variable grant-vow)))
+                    grant-vows)))))
+
+(define (exec-environment environment variables)
+  "Return ENVIRONMENT, a list of \"NAME=VALUE\" strings as 'environ'
+returns, with VARIABLES, an alist from names to string values, added
+at its end in their order.  A variable of ENVIRONMENT with the name of
+one of VARIABLES is dropped."
+  (define (entry-name entry)
+    (match (string-index entry #\=)
+      (#f entry)
+      (index (substring entry 0 index))))
+  (append (remove (lambda (entry)
+                    (assoc (entry-name entry) variables))
+                  environment)
+          (map (match-lambda
+                 ((name . value) (string-append name "=" value)))
+               variables)))
+
+;; Return the file to run for PROGRAM: PROGRAM itself if it has a slash,
+;; and otherwise the first file of that name in the directories of PATH,
+;; a string like $PATH or #f.  Raise &program-error if there is none.
+(define (program-file program path)
+  (if (string-index program #\/)
+      program
+      (or (and path (search-path (parse-path path) program))
+          (raise-exception (program-error program "not found in $PATH")))))
+
+;; Replace this process with FILE, run with ARGUMENTS, the first being
+;; the program's name, and ENVIRONMENT, a list of "NAME=VALUE" strings.
+;; Raise &program-error if the system refuses.
+(define (execute file arguments environment)
+  ;; Buffered output would be lost.
+  (flush-all-ports)
+  (guard (exception
+          ((eq? (exception-kind exception) 'system-error)
+           (raise-exception
+            (program-error (car arguments)
+                           (system-error-reason exception)))))
+    (apply execle file environment arguments)))
+
+(define (run-exec options command config-file)
+  "Run the 'exec' subcommand with OPTIONS and COMMAND, the program and its
+arguments.  Return 2 if anything fails; on success, never return."
+  (define variables (option-ref options 'env))
+  (define (exec program arguments)
+    ;; Taken before any vat runs: Goblins sets COLUMNS when it prints a
+    ;; backtrace (goblins/utils/error-handling.scm).
+    (define environment (environ))
+    ;; Find the program before creating an identity or connecting.
+    (define file (program-file program (getenv "PATH")))
+    (receive (_identity-vat _seal unseal _sealed?)
+        (open-identity options)
+      (receive (vat grant-vows)
+          (enliven-all (map cdr variables) config-file)
+        (define secrets
+          (fetch-environment vat (map cons (map car variables) grant-vows)
+                             unseal
+                             #:timeout (option-ref options 'timeout)))
+        (execute file (cons program arguments)
+                 (exec-environment environment secrets)))))
+  (match (list variables command)
+    ((() _)
+     (format (current-error-port)
+             "No grant given: pass --env=VARIABLE=GRANT.\n")
+     2)
+    ((_ ())
+     (format (current-error-port)
+             "No program given: pass -- PROGRAM [ARGUMENT]... last.\n")
+     2)
+    ((_ (program . arguments))
+     (exec program arguments))))
 
 (define (connect-and-run subcommand secrets-store-sref-arg options
                          config-file recipients-file)
