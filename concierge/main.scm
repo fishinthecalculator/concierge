@@ -13,15 +13,19 @@
   #:use-module ((iroh) #:select (generate-secret-key))
   #:use-module (concierge await)
   #:use-module (concierge config-file)
+  #:use-module (concierge crypto-sealers)
   #:use-module (concierge errors)
   #:use-module (concierge identity)
   #:use-module (concierge main errors)
   #:use-module (concierge netlayer iroh)
+  #:use-module (concierge recipients)
   #:use-module (concierge unix-domain-socket)
   #:use-module (ice-9 binary-ports)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
+  #:use-module ((rnrs bytevectors) #:select (bytevector?))
+  #:use-module (srfi srfi-1)
   #:export (%default-timeout
             spawn-iroh-netlayer
             spawn-unix-domain-socket-netlayer
@@ -30,6 +34,8 @@
             set-secret
             remove-secret
             list-secrets
+            resolve-recipients
+            print-identity
             main))
 
 ;; How many seconds the client waits, by default, for the connection to
@@ -110,6 +116,28 @@ within TIMEOUT seconds, counted from this call, break it with
                   exception))))
   answer-vow)
 
+;; Return the envelope sealed for a secret: VALUE, a bytevector, with
+;; RECIPIENTS, the public keys it is sealed for.  Recipients travel inside
+;; the sealed value, so the store never learns them and cannot add one.
+(define (envelope value recipients)
+  (list 'concierge-secret-v1 value recipients))
+
+;; Return the value in OPENED, an unsealed envelope.  Raise
+;; &invalid-envelope-error if OPENED is not an envelope.
+(define (envelope-value opened)
+  (match opened
+    (('concierge-secret-v1 (? bytevector? value) ((? recipient?) ...))
+     value)
+    (_ (raise-exception (invalid-envelope-error)))))
+
+;; Return the recipients in OPENED, an unsealed envelope.  Raise
+;; &invalid-envelope-error if OPENED is not an envelope.
+(define (envelope-recipients opened)
+  (match opened
+    (('concierge-secret-v1 (? bytevector?) ((? recipient? recipients) ...))
+     recipients)
+    (_ (raise-exception (invalid-envelope-error)))))
+
 (define* (get-secret vat secrets-store-vow unseal secret-name
                      #:key
                      (output-port (current-output-port))
@@ -123,7 +151,8 @@ seconds.
 
 Return an exit code: 0 if the secret was found, 1 if there is no secret
 named SECRET-NAME, and 2 if the request failed or timed out, or UNSEAL
-cannot open the value."
+cannot open the value or it is not in the format 'set-secret'
+writes."
   (await-request vat
     (lambda ()
       (unless-severed secrets-store-vow
@@ -133,8 +162,8 @@ cannot open the value."
     (lambda (sealed-value)
       (if sealed-value
           (on (<- unseal sealed-value)
-              (lambda (secret-value)
-                (put-bytevector output-port secret-value)
+              (lambda (opened)
+                (put-bytevector output-port (envelope-value opened))
                 ;; A newline keeps the shell prompt off the value, but
                 ;; a file or a pipe gets the exact bytes.
                 (when (isatty? output-port)
@@ -146,26 +175,62 @@ cannot open the value."
             1)))
     #:error-port error-port))
 
-(define* (set-secret vat secrets-store-vow seal secret-name secret-value
+(define* (set-secret vat secrets-store-vow seal unseal secret-name
+                     secret-value
                      #:key
+                     (recipients '())
                      (error-port (current-error-port))
                      (timeout %default-timeout))
-  "Seal SECRET-VALUE, a bytevector, with the crypto sealer SEAL and store
-it under SECRET-NAME in SECRETS-STORE-VOW, using VAT, so the store only gets
-ciphertext.  Block until there is an answer, for at most TIMEOUT
-seconds.
+  "Store SECRET-VALUE, a bytevector, under SECRET-NAME in
+SECRETS-STORE-VOW, using VAT, sealed so the store only gets ciphertext.
+SEAL and UNSEAL are the client identity's crypto sealer and unsealer.
+Block until there is an answer, for at most TIMEOUT seconds.
+
+The value is sealed for the identity, for every recipient of the
+current value, and for RECIPIENTS, a list of public keys: setting a
+secret never drops a recipient.  The current value is read and replaced
+with a compare-and-set, so a concurrent writer cannot make this drop
+one either.
 
 Return an exit code: 0 if the secret was set and 2 if the request
-failed or timed out."
+failed or timed out, UNSEAL cannot open the current value, or the
+secret changed meanwhile."
+  (define (current-sealed-value)
+    (on (<- secrets-store-vow 'get secret-name)
+        (lambda (secret)
+          (and secret (<- secret 'get)))
+        #:promise? #t))
+  (define (write-value sealed-value old-recipients)
+    (on (<- seal)
+        (lambda (own-recipients)
+          (define all-recipients
+            (delete-duplicates
+             (append own-recipients old-recipients recipients)))
+          (define sealer (spawn-crypto-sealer all-recipients))
+          ;; Send the sealed bytevector itself: a promise for it would
+          ;; reach the store as a reference into this client.
+          (on (<- secrets-store-vow 'compare-and-set secret-name
+                  sealed-value
+                  ($ sealer (envelope secret-value all-recipients)))
+              (lambda (set?)
+                (unless set?
+                  (raise-exception (secret-changed-error secret-name)))
+                set?)
+              #:promise? #t))
+        #:promise? #t))
   (await-request vat
     (lambda ()
       (unless-severed secrets-store-vow
         (lambda ()
-          ;; Send the sealed bytevector itself: a promise for it would
-          ;; reach the store as a reference into this client.
-          (on (<- seal secret-value)
+          (on (current-sealed-value)
               (lambda (sealed-value)
-                (<- secrets-store-vow 'set secret-name sealed-value))
+                (if sealed-value
+                    (on (<- unseal sealed-value)
+                        (lambda (opened)
+                          (write-value sealed-value
+                                       (envelope-recipients opened)))
+                        #:promise? #t)
+                    (write-value #f '())))
               #:promise? #t))
         #:timeout timeout))
     (lambda (_) 0)
@@ -241,33 +306,86 @@ none, and 2 if the request failed or timed out."
       0)
     #:error-port error-port))
 
-(define* (main subcommand options
-               #:key (config-file (config-file-location 'concierge)))
-  "Run SUBCOMMAND with OPTIONS and return its exit code.  CONFIG-FILE is
-the configuration file, or #f for none.  Return 2 without connecting if
-no store was given."
-  (define secrets-store-sref-arg (option-ref options 'store))
-  (if secrets-store-sref-arg
-      (run-subcommand subcommand secrets-store-sref-arg options config-file)
-      (begin
-        (format (current-error-port)
-                "No store given: pass --store=<sturdyref>.\n")
-        2)))
+(define (resolve-recipients texts recipients-file)
+  "Return the public keys for TEXTS, a list of strings, each a \"cpk:\"
+key or an alias from RECIPIENTS-FILE, the recipients file, or #f for
+none.  The file is only loaded if an alias is used.  Raise
+&unknown-recipient-error for an alias the file lacks, and
+&invalid-recipient-error for a malformed key."
+  (define (key-text? text)
+    (string-prefix? "cpk:" text))
+  (define aliases
+    (if (every key-text? texts)
+        '()
+        (concierge-recipients-recipients
+         (load-config-file 'concierge-recipients recipients-file))))
+  (map (lambda (text)
+         (if (key-text? text)
+             (string->recipient text)
+             (match (assoc text aliases)
+               (#f (raise-exception (unknown-recipient-error text)))
+               ((_ . key) key))))
+       texts))
 
-(define (run-subcommand subcommand secrets-store-sref-arg options
-                        config-file)
-  "Run SUBCOMMAND against the store at SECRETS-STORE-SREF-ARG and return
-its exit code.  Return 2 if a concierge error, such as an unreachable
-intro server or a broken CONFIG-FILE, prevents connecting."
+;; Return the vat and the crypto sealer triplet of the identity OPTIONS
+;; selects.
+(define (open-identity options)
+  (load-identity #:directory (option-ref options 'identity-directory)
+                 #:ssh-key-file (option-ref options 'ssh-host-key)))
+
+(define* (print-identity seal #:key (output-port (current-output-port)))
+  "Print the public key SEAL seals for, in the \"cpk:\" format, to
+OUTPUT-PORT.  SEAL is the crypto sealer of an identity, and this
+procedure is supposed to be called inside its vat.  Return 0."
+  (for-each (lambda (key)
+              (format output-port "~a\n" (recipient->string key)))
+            ($ seal))
+  0)
+
+;; Call THUNK and return its value.  If it raises a concierge error,
+;; print it to the current error port and return 2.
+(define (report-errors thunk)
   (guard (exception
           ((concierge-error? exception)
            (format (current-error-port) "~a\n"
                    (describe-exception exception))
            2))
-    (connect-and-run subcommand secrets-store-sref-arg options config-file)))
+    (thunk)))
+
+(define* (main subcommand options
+               #:key
+               (config-file (config-file-location 'concierge))
+               (recipients-file (config-file-location 'concierge-recipients)))
+  "Run SUBCOMMAND with OPTIONS and return its exit code.  CONFIG-FILE is
+the configuration file and RECIPIENTS-FILE the recipients file, or #f
+for none.  Return 2 without connecting if SUBCOMMAND needs a store and
+none was given."
+  (define secrets-store-sref-arg (option-ref options 'store))
+  (match (list subcommand secrets-store-sref-arg)
+    (("identity" _)
+     (report-errors
+      (lambda ()
+        ;; The vat runs on its own thread, which does not see this
+        ;; thread's current output port.
+        (define output-port (current-output-port))
+        (receive (vat seal _unseal _sealed?)
+            (open-identity options)
+          (with-vat vat
+            (print-identity seal #:output-port output-port))))))
+    ((_ #f)
+     (format (current-error-port)
+             "No store given: pass --store=<sturdyref>.\n")
+     2)
+    (_
+     (report-errors
+      (lambda ()
+        (connect-and-run subcommand secrets-store-sref-arg options
+                         config-file recipients-file))))))
 
 (define (connect-and-run subcommand secrets-store-sref-arg options
-                         config-file)
+                         config-file recipients-file)
+  "Run SUBCOMMAND against the store at SECRETS-STORE-SREF-ARG and return
+its exit code."
   (define vat
     (spawn-vat))
   (define sturdyref
@@ -288,20 +406,21 @@ intro server or a broken CONFIG-FILE, prevents connecting."
           secrets-store-sref-arg)
   ;; Only 'get' and 'set' need the identity, so the others never create
   ;; one.
-  (define (identity)
-    (spawn-identity-vat (identity-directory)))
-
   (match subcommand
     ("get"
      (receive (_vat _seal unseal _sealed?)
-         (identity)
+         (open-identity options)
        (get-secret vat secrets-store-vow unseal secret-name
                    #:timeout timeout)))
     ("set"
-     (receive (_vat seal _unseal _sealed?)
-         (identity)
-       (set-secret vat secrets-store-vow seal secret-name
+     (receive (_vat seal unseal _sealed?)
+         (open-identity options)
+       (define recipients
+         (resolve-recipients (option-ref options 'recipient)
+                             recipients-file))
+       (set-secret vat secrets-store-vow seal unseal secret-name
                    (read-secret-value (option-ref options 'file))
+                   #:recipients recipients
                    #:timeout timeout)))
     ("remove"
      (remove-secret vat secrets-store-vow secret-name

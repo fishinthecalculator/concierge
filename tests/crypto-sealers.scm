@@ -102,17 +102,17 @@
              (hex->bytevector rfc-ct)))
 
 (test-equal "unseal what was sealed"
-  '("hunter2" (1 "two" #vu8(3)))
-  (list (call alice-unseal (call alice-seal "hunter2"))
+  '("apple" (1 "two" #vu8(3)))
+  (list (call alice-unseal (call alice-seal "apple"))
         (call alice-unseal (call alice-seal '(1 "two" #vu8(3))))))
 
 (test-assert "a sealed value is a bytevector without the plaintext"
-  (receive (sealed) (call alice-seal "hunter2")
+  (receive (sealed) (call alice-seal "apple")
     (and (bytevector? sealed)
-         (not (contains-text? sealed "hunter2")))))
+         (not (contains-text? sealed "apple")))))
 
 (test-assert "sealing the same value twice gives different bytes"
-  (not (equal? (call alice-seal "hunter2") (call alice-seal "hunter2"))))
+  (not (equal? (call alice-seal "apple") (call alice-seal "apple"))))
 
 (test-equal "a sealer called with no argument returns its public keys"
   '(1 32 2)
@@ -122,9 +122,9 @@
 
 (test-equal "the checker recognizes values sealed for its key pair"
   '(#t #f #f)
-  (list (call alice-sealed? (call alice-seal "hunter2"))
-        (call carol-sealed? (call alice-seal "hunter2"))
-        (call alice-sealed? "hunter2")))
+  (list (call alice-sealed? (call alice-seal "apple"))
+        (call carol-sealed? (call alice-seal "apple"))
+        (call alice-sealed? "apple")))
 
 (test-equal "a value sealed for several recipients opens for each"
   '("shared" "shared" #t #t)
@@ -142,7 +142,7 @@
 
 (test-equal "a changed sealed value does not unseal"
   'unseal-error
-  (receive (sealed) (call alice-seal "hunter2")
+  (receive (sealed) (call alice-seal "apple")
     (exception-type
      (lambda ()
        ($ alice-unseal (flip-byte sealed (- (bytevector-length sealed) 1)))))))
@@ -157,7 +157,7 @@
   '(unseal-error unseal-error unseal-error)
   (map (lambda (value)
          (exception-type (lambda () ($ alice-unseal value))))
-       (list "hunter2" #vu8(1 2 3) (syrup-encode '(concierge-sealed-v1)))))
+       (list "apple" #vu8(1 2 3) (syrup-encode '(concierge-sealed-v1)))))
 
 (test-equal "a sealer needs a non-empty list of 32-byte public keys"
   '(invalid-recipients-error invalid-recipients-error
@@ -167,9 +167,9 @@
        (list '() (list #vu8(1 2 3)) "key")))
 
 (test-equal "the unsealer accepts a promise"
-  "hunter2"
+  "apple"
   (await-promise vat
    (lambda ()
-     (<- alice-unseal (<- alice-seal "hunter2")))))
+     (<- alice-unseal (<- alice-seal "apple")))))
 
 (test-end "crypto-sealers")

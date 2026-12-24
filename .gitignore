@@ -52,7 +52,7 @@
 /pre-inst-env
 /test-env
 /test-tmp
-/tests/*.trs
+/tests/**/*.trs
 GPATH
 GRTAGS
 GTAGS

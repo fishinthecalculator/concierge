@@ -9,6 +9,7 @@
   #:use-module (concierge store main)
   #:use-module (concierge unix-domain-socket)
   #:use-module (concierge utils)
+  #:use-module (ice-9 exceptions)
   #:use-module (ice-9 receive)
   #:use-module ((srfi srfi-1) #:select (every filter))
   #:use-module (srfi srfi-64)
@@ -41,6 +42,40 @@
     (list (with-vat vat ($ store 'remove "password"))
           (with-vat vat ($ store 'remove "password"))
           (with-vat vat ($ store 'get "password")))))
+
+(define (compare-and-set-results)
+  "Run a sequence of compare-and-set requests on a new store.  Return
+what each returned, then the final value."
+  (receive (vat store)
+      (spawn-persistent-vat secrets-env
+                            (lambda ()
+                              (spawn ^secrets-store))
+                            (make-memory-store))
+    (with-vat vat
+      (list ($ store 'compare-and-set "password" #f #vu8(1))
+            ;; It exists now, so it can't be created again.
+            ($ store 'compare-and-set "password" #f #vu8(2))
+            ($ store 'compare-and-set "password" #vu8(9) #vu8(2))
+            ($ store 'compare-and-set "password" #vu8(1) #vu8(2))
+            ;; A missing secret only matches #f.
+            ($ store 'compare-and-set "missing" #vu8(1) #vu8(2))
+            ($ store 'get "missing")
+            ($ ($ store 'get "password") 'get)))))
+
+(test-equal "compare-and-set only replaces the expected value"
+  '(#t #f #f #t #f #f #vu8(2))
+  (compare-and-set-results))
+
+(test-assert "compare-and-set rejects an invalid name"
+  (receive (vat store)
+      (spawn-persistent-vat secrets-env
+                            (lambda ()
+                              (spawn ^secrets-store))
+                            (make-memory-store))
+    (with-vat vat
+      (guard (exception ((invalid-secret-name-error? exception) #t))
+        ($ store 'compare-and-set "a/../b" #f #vu8(1))
+        #f))))
 
 (test-equal "the CLI value wins over the environment"
   "/cli"

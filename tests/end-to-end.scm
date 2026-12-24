@@ -3,6 +3,7 @@
 
 (define-module (tests end-to-end)
   #:use-module (goblins)
+  #:use-module (goblins actor-lib methods)
   #:use-module (goblins ocapn netlayer fake)
   #:use-module (config)
   #:use-module (concierge actors)
@@ -14,6 +15,8 @@
   #:use-module (concierge main errors)
   #:use-module (ice-9 binary-ports)
   #:use-module (ice-9 exceptions)
+  #:use-module ((ice-9 iconv) #:select (bytevector->string))
+  #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
   #:use-module ((rnrs bytevectors) #:select (bytevector? string->utf8))
   #:use-module (srfi srfi-64)
@@ -35,9 +38,6 @@
   (with-vat client-vat (spawn-crypto-sealer-triplet)))
 
 (define store (with-vat store-vat (spawn ^secrets-store)))
-(with-vat store-vat
-  ($ store 'set "password"
-     (with-vat client-vat ($ seal (string->utf8 "secret")))))
 
 (define store-sref
   (await-promise store-vat
@@ -77,11 +77,16 @@ Return the exit code and the bytes written to the output port."
                 #:error-port (open-output-string)))
   (values code (get-bytes)))
 
-(define (client-set name value)
+(define* (client-set name value #:key (seal seal) (unseal unseal)
+                     (recipients '()))
   "Run set-secret from the client vat to store VALUE, a bytevector, under
-NAME.  Return the exit code."
-  (set-secret client-vat (enliven-store) seal name value
+NAME, with the identity SEAL and UNSEAL, also sealing for RECIPIENTS.
+Return the exit code."
+  (set-secret client-vat (enliven-store) seal unseal name value
+              #:recipients recipients
               #:error-port (open-output-string)))
+
+(client-set "password" (string->utf8 "secret"))
 
 (define (set-and-get name value)
   "Store VALUE under NAME from the client vat and get it back.  Return
@@ -194,7 +199,7 @@ check of the name.  Return the exit code and what was printed to the
 error port."
   (exit-code-and-errors
    (lambda (error-port)
-     (set-secret client-vat (enliven-store) seal name
+     (set-secret client-vat (enliven-store) seal unseal name
                  (string->utf8 "secret")
                  #:error-port error-port))))
 
@@ -205,6 +210,114 @@ error port."
 (test-equal "the store rejects a name with a .. segment"
   '(2 "Request failed: Unknown error occurred with remote object.\n")
   (store-set-errors "a/../b"))
+
+;;; Recipients.
+
+(define-values (other-seal other-unseal _other-sealed?)
+  (with-vat client-vat (spawn-crypto-sealer-triplet)))
+
+(define (public-key seal)
+  "Return the public key the identity of SEAL seals for."
+  (match (with-vat client-vat ($ seal))
+    ((key) key)))
+
+(define (contains-bytes? haystack needle)
+  "Return #t if the bytevector NEEDLE occurs in the bytevector
+HAYSTACK."
+  (and (string-contains (bytevector->string haystack "ISO-8859-1")
+                        (bytevector->string needle "ISO-8859-1"))
+       #t))
+
+(test-equal "a recipient can get a secret"
+  (list 0 0 (string->utf8 "shared"))
+  (receive (code output)
+      (begin
+        (client-set "shared" (string->utf8 "shared")
+                    #:recipients (list (public-key other-seal)))
+        (client-get "shared" other-unseal))
+    (list (client-set "shared" (string->utf8 "shared")) code output)))
+
+(test-equal "setting a secret again keeps its recipients"
+  (list 0 (string->utf8 "shared, again"))
+  (begin
+    (client-set "shared" (string->utf8 "shared, again"))
+    (receive (code output) (client-get "shared" other-unseal)
+      (list code output))))
+
+(test-assert "the store holds neither plaintext nor public keys"
+  (receive (stored) (stored-value "shared")
+    (not (or (contains-text? stored "shared, again")
+             (contains-bytes? stored (public-key seal))
+             (contains-bytes? stored (public-key other-seal))))))
+
+(test-equal "setting a secret an identity cannot open fails"
+  (list 0 2 (string->utf8 "theirs"))
+  (list (client-set "theirs" (string->utf8 "theirs")
+                    #:seal other-seal #:unseal other-unseal)
+        (client-set "theirs" (string->utf8 "mine"))
+        (receive (_ output) (client-get "theirs" other-unseal) output)))
+
+(test-equal "get refuses a value that is not an envelope"
+  '(2 "Request failed: The secret's value is not in the format this \
+client writes.\n")
+  (begin
+    (with-vat store-vat
+      ($ store 'set "bare"
+         (with-vat client-vat ($ seal (string->utf8 "bare")))))
+    (exit-code-and-errors
+     (lambda (error-port)
+       (get-secret client-vat (enliven-store) unseal "bare"
+                   #:output-port (open-output-string)
+                   #:error-port error-port)))))
+
+;;; The identity subcommand.
+
+(define (run-identity . arguments)
+  "Run 'concierge identity ARGUMENTS...'.  Return the exit code, what was
+printed to stdout, and what was printed to stderr."
+  (define options
+    (getopt-config-auto (cons* "concierge" "identity" arguments)
+                        %configuration))
+  (define output-port (open-output-string))
+  (define error-port (open-output-string))
+  (define code
+    (with-output-to-port output-port
+      (lambda ()
+        (with-error-to-port error-port
+          (lambda ()
+            (main "identity" options #:config-file #f))))))
+  (list code (get-output-string output-port) (get-output-string error-port)))
+
+(test-assert "identity prints the same public key on every run"
+  (call-with-temporary-directory
+   (lambda (directory)
+     (define option (string-append "--identity-directory=" directory))
+     (match (list (run-identity option) (run-identity option))
+       (((0 output "") (0 output* ""))
+        (and (string-prefix? "cpk:" output)
+             (string=? output output*)))))))
+
+(test-equal "identity prints the recipient of an SSH host key"
+  '(0 "cpk:pCc1mZueU-xqLYbEpgum7EgSpU3o-VIsHkqEt4-BHTY\n" "")
+  (call-with-temporary-directory
+   (lambda (directory)
+     (define file (string-append directory "/key"))
+     (call-with-output-file file
+       (lambda (port)
+         (display "-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACCjWgS/Crc42pAAnEHWXhO+gKT7vbEHEmkt6i3jlLFEdgAAAIiTZkEpk2ZB
+KQAAAAtzc2gtZWQyNTUxOQAAACCjWgS/Crc42pAAnEHWXhO+gKT7vbEHEmkt6i3jlLFEdg
+AAAEBIxcqddApx2CzeldgyQGhktt+aaP9F4swBga/TovfN7qNaBL8KtzjakACcQdZeE76A
+pPu9sQcSaS3qLeOUsUR2AAAABHRlc3QB
+-----END OPENSSH PRIVATE KEY-----
+" port))
+       #:encoding "UTF-8")
+     (run-identity (string-append "--ssh-host-key=" file)))))
+
+(test-equal "identity refuses two identity sources"
+  '(2 "" "Give either --identity-directory or --ssh-host-key, not both.\n")
+  (run-identity "--identity-directory=/tmp" "--ssh-host-key=/tmp/key"))
 
 (define (parse-arguments subcommand . arguments)
   "Parse the command line 'concierge SUBCOMMAND --store=x ARGUMENTS...'.
@@ -253,6 +366,16 @@ line."
   ;; Japanese "budou" (grape): ふ followed by a combining dakuten
   ;; (U+3099) becomes the precomposed ぶ.
   (parsed-secret-names "\u3075\u3099\u3069\u3046"))
+
+(test-equal "set accepts repeated --recipient options"
+  '("cpk:a" "cpk:b")
+  (option-ref (parse-set-arguments "--recipient=cpk:a" "--recipient=cpk:b"
+                                   "a")
+              'recipient))
+
+(test-equal "set has no extra recipients by default"
+  '()
+  (option-ref (parse-set-arguments "a") 'recipient))
 
 (test-equal "set reads the value from --file"
   "/tmp/value"

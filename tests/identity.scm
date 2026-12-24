@@ -19,12 +19,12 @@ DIRECTORY holds the plaintext."
     (receive (vat seal _unseal _sealed?)
         (spawn-identity-vat directory)
       (with-vat vat
-        (values ($ seal "hunter2") ($ seal)))))
+        (values ($ seal "apple") ($ seal)))))
   (receive (vat seal unseal _sealed?)
       (spawn-identity-vat directory)
     (list (with-vat vat ($ unseal sealed))
           (equal? public-keys (with-vat vat ($ seal)))
-          (directory-contains-text? directory "hunter2"))))
+          (directory-contains-text? directory "apple"))))
 
 (define (nested-directory directory)
   (string-append directory "/a/b"))
@@ -49,7 +49,7 @@ DIRECTORY holds the plaintext."
     #f))
 
 (test-equal "an identity survives a restart and stores no plaintext"
-  '("hunter2" #t #f)
+  '("apple" #t #f)
   (call-with-temporary-directory seal-and-restart))
 
 (test-equal "the identity directory is created private"
@@ -58,5 +58,12 @@ DIRECTORY holds the plaintext."
    (lambda (directory)
      (spawn-identity-vat (nested-directory directory))
      (stat:perms (stat (nested-directory directory))))))
+
+(test-equal "an identity is either a directory or an SSH key"
+  #t
+  (guard (exception
+          ((conflicting-identity-options-error? exception) #t))
+    (load-identity #:directory "/tmp" #:ssh-key-file "/tmp/key")
+    #f))
 
 (test-end "identity")

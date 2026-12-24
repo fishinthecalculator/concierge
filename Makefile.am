@@ -32,6 +32,8 @@ SOURCES = concierge/store/main.scm \
           concierge/main/errors.scm \
           concierge/crypto/hpke.scm \
           concierge/crypto-sealers.scm \
+          concierge/recipients.scm \
+          concierge/recipients/ssh.scm \
           concierge/identity.scm \
           concierge/errors.scm \
           concierge/netlayer/iroh.scm \
@@ -48,7 +50,9 @@ TESTS = tests/store.scm \
         tests/end-to-end.scm \
         tests/config-file.scm \
         tests/crypto-sealers.scm \
-        tests/identity.scm
+        tests/identity.scm \
+        tests/recipients.scm \
+        tests/recipients/ssh.scm
 
 TEST_EXTENSIONS = .scm
 SCM_LOG_DRIVER =                                \

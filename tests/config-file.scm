@@ -6,6 +6,8 @@
   #:use-module ((concierge config) #:select (%configuration))
   #:use-module (concierge config-file)
   #:use-module (concierge main)
+  #:use-module (concierge main errors)
+  #:use-module (concierge recipients)
   #:use-module (ice-9 exceptions)
   #:use-module (srfi srfi-64)
   #:use-module (tests utils))
@@ -175,5 +177,75 @@ socket."
          `((uds . ,(uds-config
                     (intro-socket \"/run/ვაშლი/intro.sock\"))))))"
     load-under-latin-1))
+
+;;; The recipients file.
+
+(define %key-text "cpk:pCc1mZueU-xqLYbEpgum7EgSpU3o-VIsHkqEt4-BHTY")
+
+(define %ssh-host-key
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKNaBL8KtzjakACcQdZeE76ApPu9sQcSaS3qLeOUsUR2")
+
+(define (recipients-load-raises content)
+  (call-with-config-file "recipients.scm" content
+    (lambda (file)
+      (raised-predicate
+       (lambda () (load-config-file 'concierge-recipients file))))))
+
+(define (resolve-with-file content texts)
+  "Write CONTENT to a recipients file and resolve TEXTS with it.  Return
+the keys as text, or the symbol naming the exception raised."
+  (call-with-config-file "recipients.scm" content
+    (lambda (file)
+      (guard (exception
+              ((unknown-recipient-error? exception) 'unknown-recipient-error)
+              ((invalid-recipient-error? exception) 'invalid-recipient-error))
+        (map recipient->string (resolve-recipients texts file))))))
+
+(test-equal "aliases are normalized to NFC"
+  (list %key-text)
+  ;; Japanese "budou" (grape), written with a combining dakuten in the
+  ;; file and precomposed on the command line.
+  (resolve-with-file
+   (string-append
+    "(concierge-recipients
+      (recipients `((\"\\u3075\\u3099どう\" . ,(recipient \""
+    %key-text "\")))))")
+   '("ぶどう")))
+
+(test-equal "keys need no recipients file"
+  (list %key-text)
+  (map recipient->string
+       (resolve-recipients (list %key-text) "/nonexistent/recipients.scm")))
+
+(test-equal "an unknown alias is reported"
+  'unknown-recipient-error
+  (resolve-with-file "(concierge-recipients)" '("banana")))
+
+(test-equal "a malformed key on the command line is reported"
+  'invalid-recipient-error
+  (resolve-with-file "(concierge-recipients)" '("cpk:abc")))
+
+(test-equal "a malformed key in the recipients file is reported"
+  'invalid-setting-error
+  (recipients-load-raises
+   "(concierge-recipients (recipients `((\"a\" . ,(recipient \"cpk:abc\")))))"))
+
+(test-equal "a malformed SSH host key in the recipients file is reported"
+  'invalid-setting-error
+  (recipients-load-raises
+   "(concierge-recipients
+     (recipients `((\"a\" . ,(ssh-host-key \"ssh-rsa AAAA\")))))"))
+
+(test-equal "an alias may only appear once"
+  'invalid-setting-error
+  (recipients-load-raises
+   (string-append
+    "(concierge-recipients
+      (recipients `((\"a\" . ,(recipient \"" %key-text "\"))
+                    (\"a\" . ,(recipient \"" %key-text "\")))))")))
+
+(test-equal "the recipients file must return its own record"
+  'config-file-error
+  (recipients-load-raises "(concierge)"))
 
 (test-end "config-file")

@@ -22,7 +22,16 @@
             &secret-file-error
             secret-file-error?
             secret-file-error-file
-            secret-file-error))
+            secret-file-error
+            &secret-changed-error
+            secret-changed-error?
+            secret-changed-error
+            &unknown-recipient-error
+            unknown-recipient-error?
+            unknown-recipient-error
+            &invalid-envelope-error
+            invalid-envelope-error?
+            invalid-envelope-error))
 
 ;;; Exception types raised by the client in (concierge main).
 
@@ -94,3 +103,46 @@ of REASON, a string such as \"No such file or directory\"."
    (make-secret-file-error file)
    (make-exception-with-message "Cannot read the secret value")
    (make-exception-with-irritants (list file reason))))
+
+;; Raised when a secret changed between the moment the client read it
+;; and the moment it wrote it, so the write was refused.
+(define-exception-type &secret-changed-error &concierge-error
+  make-secret-changed-error
+  secret-changed-error?)
+
+(define (secret-changed-error name)
+  "Return a &secret-changed-error for the secret NAME."
+  (make-exception
+   (make-secret-changed-error)
+   (make-exception-with-message
+    "The secret was changed by someone else meanwhile, try again")
+   (make-exception-with-irritants (list name))))
+
+;; Raised when --recipient names neither a public key nor an alias from
+;; the recipients file.
+(define-exception-type &unknown-recipient-error &concierge-error
+  make-unknown-recipient-error
+  unknown-recipient-error?)
+
+(define (unknown-recipient-error alias)
+  "Return an &unknown-recipient-error for ALIAS."
+  (make-exception
+   (make-unknown-recipient-error)
+   (make-exception-with-message
+    "Unknown recipient: not a \"cpk:\" key or an alias in the recipients \
+file")
+   (make-exception-with-irritants (list alias))))
+
+;; Raised when an unsealed value is not a secret envelope.
+(define-exception-type &invalid-envelope-error &concierge-error
+  make-invalid-envelope-error
+  invalid-envelope-error?)
+
+(define (invalid-envelope-error)
+  "Return an &invalid-envelope-error."
+  (make-exception
+   (make-invalid-envelope-error)
+   (make-exception-with-message
+    "The secret's value is not in the format this client writes")
+   ;; 'describe-exception' needs irritants, even none.
+   (make-exception-with-irritants '())))

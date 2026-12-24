@@ -198,15 +198,25 @@ argument.  Raise &invalid-recipients-error otherwise."
     (raise-exception (invalid-recipients-error recipients)))
   (spawn-named 'sealer ^crypto-sealer recipients))
 
-(define (spawn-crypto-sealer-triplet)
+(define* (spawn-crypto-sealer-triplet #:key keys)
   "Return seal, unseal, and check capabilities, like
-'spawn-sealer-triplet' from (goblins actor-lib sealers), for a new
-X25519 key pair.  The sealer seals for that key pair only."
-  (receive (public-key private-key)
-      (generate-x25519-keys)
+'spawn-sealer-triplet' from (goblins actor-lib sealers), for an X25519
+key pair.  The sealer seals for that key pair only.
+
+KEYS, if given, is the key pair to use, as a pair of the public key and
+the private key, each a 32-byte bytevector.  Otherwise a new key pair
+is generated.  Raise &invalid-recipients-error if the public key is
+not a 32-byte bytevector."
+  (define (spawn-triplet public-key private-key)
     (values (spawn-crypto-sealer (list public-key))
             (spawn-named 'unsealer ^crypto-unsealer public-key private-key)
-            (spawn-named 'sealed? ^crypto-sealed? public-key private-key))))
+            (spawn-named 'sealed? ^crypto-sealed? public-key private-key)))
+  (match keys
+    (#f (receive (public-key private-key)
+            (generate-x25519-keys)
+          (spawn-triplet public-key private-key)))
+    ((public-key . private-key)
+     (spawn-triplet public-key private-key))))
 
 ;; Persistence environment for crypto sealers.  The unsealer and the
 ;; checker persist the private key in plaintext.

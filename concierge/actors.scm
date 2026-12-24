@@ -11,6 +11,7 @@
   #:use-module (concierge errors)
   #:use-module (concierge utils)
   #:use-module (ice-9 exceptions)
+  #:use-module (ice-9 match)
   #:export (&invalid-secret-name-error
             invalid-secret-name-error?
             secrets-env
@@ -36,10 +37,17 @@ not rewrite the others or the store's index.
 
 Methods:
 'get': Return the current value.
-'set new-value': Replace the value with NEW-VALUE."
+'set new-value': Replace the value with NEW-VALUE.
+'compare-and-set expected new-value': Replace the value with NEW-VALUE
+only if the current value is 'equal?' to EXPECTED.  Return #t if the
+value was replaced and #f otherwise."
   (methods
    ((get) value)
-   ((set new) (bcom (^secret bcom new)))))
+   ((set new) (bcom (^secret bcom new)))
+   ((compare-and-set expected new)
+    (if (equal? value expected)
+        (bcom (^secret bcom new) #t)
+        #f))))
 
 (define-actor (^secrets-store _bcom #:optional [secrets (spawn ^ghash)])
   "Construct a secrets store, a persistent directory from names to
@@ -54,6 +62,10 @@ Methods:
 'set name value': Set the value of NAME to VALUE, spawning a new secret
 if NAME does not exist yet.  Raise &invalid-secret-name-error if
 'valid-secret-name?' rejects NAME.
+'compare-and-set name expected value': Set the value of NAME to VALUE
+only if its current value is 'equal?' to EXPECTED, where an EXPECTED of
+#f means that NAME must not exist yet.  Return #t if the value was set
+and #f otherwise.  Raise &invalid-secret-name-error like 'set'.
 'remove name': Forget the secret for NAME.  Return #t if there was a
 secret named NAME and #f otherwise.  References to the secret handed out
 earlier keep working.
@@ -69,6 +81,17 @@ with 'string<?'."
     (if secret
         ($ secret 'set value)
         ($ secrets 'set name (spawn ^secret value))))
+   ((compare-and-set name expected value)
+    (define secret ($ secrets 'ref name))
+    (unless (valid-secret-name? name)
+      (raise-exception (invalid-secret-name-error name)))
+    (match (list secret expected)
+      ((#f #f)
+       ($ secrets 'set name (spawn ^secret value))
+       #t)
+      ((#f _) #f)
+      ((_ #f) #f)
+      (_ ($ secret 'compare-and-set expected value))))
    ((remove name)
     (and ($ secrets 'ref name)
          (begin

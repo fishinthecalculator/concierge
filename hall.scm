@@ -53,7 +53,9 @@
                (directory "main" ((scheme-file "errors")))
                (directory "netlayer" ((scheme-file "iroh")))
                (directory "crypto" ((scheme-file "hpke")))
+               (directory "recipients" ((scheme-file "ssh")))
                (scheme-file "crypto-sealers")
+               (scheme-file "recipients")
                (scheme-file "identity")
                (scheme-file "errors")
                (scheme-file "main")
@@ -71,7 +73,9 @@
                     (scheme-file "end-to-end")
                     (scheme-file "config-file")
                     (scheme-file "crypto-sealers")
-                    (scheme-file "identity")))))
+                    (scheme-file "identity")
+                    (scheme-file "recipients")
+                    (directory "recipients" ((scheme-file "ssh")))))))
          (programs
            ((directory
               "scripts"

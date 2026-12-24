@@ -9,6 +9,8 @@
   #:use-module (srfi srfi-1)
   #:use-module (system base language)
   #:use-module (concierge errors)
+  #:use-module (concierge recipients)
+  #:use-module (concierge recipients ssh)
   #:use-module (concierge utils)
   #:export (&config-file-error
             config-file-error?
@@ -26,13 +28,20 @@
             uds-config
             uds-config?
             uds-config-intro-socket
+            concierge-recipients
+            concierge-recipients?
+            concierge-recipients-recipients
+            recipient
+            ssh-host-key
 
             config-file-location
             load-config-file
             configured-intro-socket))
 
-;;; The configuration files of the client and the daemon.
-;;; A file whose name ends in ".w" is read as Wisp instead of Scheme.
+;;; The configuration files of the client and the daemon, and the
+;;; client's recipients file, which names recipients for 'set
+;;; --recipient'.  A file whose name ends in ".w" is read as Wisp
+;;; instead of Scheme.
 
 ;; Raised when the configuration file cannot be loaded.
 (define-exception-type &config-file-error &concierge-error
@@ -108,19 +117,73 @@ VALID? accepts it and raises '&invalid-setting-error' otherwise."
              (default '())
              (sanitize (validator 'netlayers valid-netlayers?))))
 
+(define (recipient text)
+  "Return the recipient TEXT stands for: \"cpk:\" followed by a public
+key, as printed by 'concierge identity'.  Raise &invalid-setting-error
+otherwise."
+  (guard (exception
+          ((invalid-recipient-error? exception)
+           (raise-exception (invalid-setting-error 'recipient text))))
+    (string->recipient text)))
+
+(define (ssh-host-key line)
+  "Return the recipient derived from LINE, an ed25519 SSH public key such
+as \"ssh-ed25519 AAAA...\", the same string as the 'host-key' of a Guix
+'machine-ssh-configuration'.  Raise &invalid-setting-error otherwise."
+  (guard (exception
+          ((invalid-ssh-key-error? exception)
+           (raise-exception (invalid-setting-error 'ssh-host-key line))))
+    (ssh-host-key->recipient line)))
+
+;; Return RECIPIENTS, an alist from labels to recipients, with every
+;; label normalized to NFC.  Raise &invalid-setting-error if it is not such
+;; an alist, a label is empty, or two labels are the same.
+(define (sanitize-recipients recipients)
+  (define (valid-entry? entry)
+    (match entry
+      (((? string? label) . (? recipient?))
+       (not (string-null? label)))
+      (_ #f)))
+  (define normalized
+    (and (list? recipients)
+         (every valid-entry? recipients)
+         (map (match-lambda
+                ((label . key) (cons (string-normalize-nfc label) key)))
+              recipients)))
+  (if (and normalized
+           (= (length normalized)
+              (length (delete-duplicates (map car normalized)))))
+      normalized
+      (raise-exception (invalid-setting-error 'recipients recipients))))
+
+(define-record-type* <concierge-recipients>
+  concierge-recipients make-concierge-recipients
+  concierge-recipients?
+  (recipients concierge-recipients-recipients
+              (default '())
+              (sanitize sanitize-recipients)))
+
 (define (program-config? program)
   "Return the predicate for the configuration record of PROGRAM,
-'concierge or 'concierge-store."
+'concierge, 'concierge-store, or 'concierge-recipients."
   (match program
     ('concierge concierge?)
-    ('concierge-store concierge-store?)))
+    ('concierge-store concierge-store?)
+    ('concierge-recipients concierge-recipients?)))
 
 (define (default-config program)
-  "Return the default configuration of PROGRAM, 'concierge or
-'concierge-store."
+  "Return the default configuration of PROGRAM, 'concierge,
+'concierge-store, or 'concierge-recipients."
   (match program
     ('concierge (concierge))
-    ('concierge-store (concierge-store))))
+    ('concierge-store (concierge-store))
+    ('concierge-recipients (concierge-recipients))))
+
+;; Return the base name of the configuration file of PROGRAM.
+(define (program-file-name program)
+  (match program
+    ('concierge-recipients "recipients")
+    (_ (symbol->string program))))
 
 (define (config-netlayers configuration)
   "Return the 'netlayers' alist of CONFIGURATION, a 'concierge' or
@@ -131,8 +194,10 @@ VALID? accepts it and raises '&invalid-setting-error' otherwise."
 
 (define* (config-file-location program #:key (getenv getenv)
                                (file-exists? file-exists?))
-  "Return the name of the configuration file of PROGRAM, 'concierge or
-'concierge-store: PROGRAM.scm or, if it does not exist, PROGRAM.w, in
+  "Return the name of the configuration file of PROGRAM, 'concierge,
+'concierge-store, or 'concierge-recipients: NAME.scm or, if it does not
+exist, NAME.w, where NAME is the program's name, or \"recipients\" for
+the recipients file, in
 $XDG_CONFIG_HOME/concierge, or in $HOME/.config/concierge when
 XDG_CONFIG_HOME is not set.  Return #f if neither exists or HOME is not
 set either.
@@ -143,7 +208,7 @@ can be used in tests to mock an environment and a file system."
     (find file-exists?
           (map (lambda (extension)
                  (string-append config-home "/concierge/"
-                                (symbol->string program) extension))
+                                (program-file-name program) extension))
                '(".scm" ".w"))))
   (match (map non-empty (list (getenv "XDG_CONFIG_HOME") (getenv "HOME")))
     (((? string? config-home) _) (in-config-home config-home))
@@ -181,9 +246,9 @@ configuration file."
     (_ (format #f "~a" exception))))
 
 (define (load-config-file program file)
-  "Load FILE, the configuration file of PROGRAM, 'concierge or
-'concierge-store, and return the record it returns, of the type named
-after PROGRAM.  Return the default configuration if FILE is #f.  Let
+  "Load FILE, the configuration file of PROGRAM, 'concierge,
+'concierge-store, or 'concierge-recipients, and return the record it
+returns, of the type named after PROGRAM.  Return the default configuration if FILE is #f.  Let
 '&invalid-setting-error' through, and raise '&config-file-error' for any
 other failure, including a file whose last expression is not a record
 of that type."
