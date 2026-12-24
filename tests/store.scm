@@ -2,17 +2,23 @@
 ;;; Copyright © 2026 SUSE LLC
 
 (define-module (tests store)
+  #:use-module (config)
   #:use-module (goblins)
   #:use-module (goblins ocapn ids)
   #:use-module (goblins persistence-store memory)
   #:use-module (concierge actors)
+  #:use-module (concierge store config)
   #:use-module (concierge store main)
   #:use-module (concierge unix-domain-socket)
   #:use-module (concierge utils)
+  #:use-module ((ice-9 binary-ports) #:select (put-bytevector))
   #:use-module (ice-9 exceptions)
+  #:use-module (ice-9 ftw)
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
-  #:use-module ((rnrs bytevectors) #:select (bytevector? bytevector-length))
+  #:use-module (ice-9 textual-ports)
+  #:use-module ((rnrs bytevectors)
+                #:select (bytevector? bytevector-length string->utf8))
   #:use-module ((srfi srfi-1) #:select (every filter))
   #:use-module (srfi srfi-64)
   #:use-module (tests actors)
@@ -333,5 +339,97 @@ the restored grant reads."
 (test-equal "grants survive a restart"
   '(#t #t "secret")
   (grants-after-restart))
+
+(define (file-contents file)
+  "Return the contents of FILE, decoded as UTF-8."
+  (call-with-input-file file get-string-all #:encoding "UTF-8"))
+
+(define (directory-files directory)
+  "Return the names of the files in DIRECTORY, sorted."
+  (scandir directory (lambda (name) (not (member name '("." ".."))))))
+
+(define (write-atomically-twice)
+  "Write a file atomically under a non-Latin name, then replace it.
+Return what each write left in the file, the file's mode, and the files
+in the directory."
+  (call-with-temporary-directory
+   (lambda (directory)
+     ;; Chinese, apple (pingguo).
+     (define file (string-append directory "/苹果.sturdyref"))
+     (define (write-text text)
+       (call-with-atomic-output-file file
+         (lambda (port)
+           (put-bytevector port (string->utf8 text))))
+       (file-contents file))
+     (list (write-text "first\n")
+           (write-text "second\n")
+           (stat:perms (stat file))
+           (directory-files directory)))))
+
+(test-equal "an atomic write creates or replaces a file readable only by its owner"
+  (list "first\n" "second\n" #o600 '("苹果.sturdyref"))
+  (write-atomically-twice))
+
+(define (failed-atomic-write)
+  "Write a file, then try to replace it with a write that fails halfway.
+Return what the failure raised, what the file holds, and the files in
+the directory."
+  (call-with-temporary-directory
+   (lambda (directory)
+     (define file (string-append directory "/admin.sturdyref"))
+     (define (write-text text fail?)
+       (call-with-atomic-output-file file
+         (lambda (port)
+           (put-bytevector port (string->utf8 text))
+           (when fail?
+             (raise-exception 'failed)))))
+     (write-text "old\n" #f)
+     (list (guard (exception ((eq? exception 'failed) exception))
+             (write-text "new\n" #t))
+           (file-contents file)
+           (directory-files directory)))))
+
+(test-equal "a failed atomic write leaves the old file and no temporary file"
+  '(failed "old\n" ("admin.sturdyref"))
+  (failed-atomic-write))
+
+(define (written-sturdyrefs)
+  "Write two sturdyrefs to a sturdyref file and return its contents."
+  (call-with-temporary-directory
+   (lambda (directory)
+     (define file (string-append directory "/admin.sturdyref"))
+     (write-sturdyref-file
+      file
+      (map (lambda (transport)
+             (make-ocapn-sturdyref (make-ocapn-peer transport "stub" #f)
+                                   #vu8(1 2 3)))
+           '(stub-a stub-b)))
+     (file-contents file))))
+
+(test-equal "the sturdyref file has one sturdyref per line"
+  "ocapn://stub.stub-a/s/AQID\nocapn://stub.stub-b/s/AQID\n"
+  (written-sturdyrefs))
+
+(define (host-options . arguments)
+  "Return the sturdyref-file and config-file options parsed from the
+command line 'concierge-store host ARGUMENTS...'."
+  (define options
+    (getopt-config-auto (cons* "concierge-store" "host" arguments)
+                        %configuration))
+  (map (lambda (name) (option-ref options name))
+       '(sturdyref-file config-file)))
+
+(test-equal "host takes a sturdyref file and a configuration file"
+  '("/state/admin.sturdyref" "/etc/苹果.scm") ; Chinese, apple (pingguo)
+  (host-options "--sturdyref-file=/state/admin.sturdyref"
+                "--config-file=/etc/苹果.scm"))
+
+(test-equal "host has no sturdyref file or configuration file by default"
+  '(#f #f)
+  (host-options))
+
+(test-equal "empty values mean no sturdyref file and the default configuration file"
+  '(#f #f)
+  (host-options "--sturdyref-file=" "--config-file="))
 
 (test-end "store")

@@ -8,6 +8,7 @@
   #:use-module ((srfi srfi-1) #:select (every))
   #:export (&state-directory-error
             state-directory-error?
+            call-with-atomic-output-file
             mkdir-p
             non-empty
             state-directory
@@ -34,6 +35,29 @@ current user."
   (unless (file-exists? directory)
     (mkdir-p (dirname directory))
     (mkdir directory #o700)))
+
+(define (call-with-atomic-output-file file proc)
+  "Call PROC with a binary output port to a new file, readable only by
+the current user, and replace FILE with it once PROC returns.  The new
+file is created in FILE's directory, so the rename is atomic: readers
+see either the old FILE or the complete new one.  If anything fails,
+delete the new file, leave FILE alone, and raise the exception again."
+  (define port (mkstemp (string-append file ".XXXXXX") "wb"))
+  (define temporary (port-filename port))
+  (with-exception-handler
+      (lambda (exception)
+        (close-port port)
+        (false-if-exception (delete-file temporary))
+        (raise-exception exception))
+    (lambda ()
+      ;; POSIX leaves mkstemp's mode unspecified.
+      (chmod port #o600)
+      (proc port)
+      (force-output port)
+      (fsync port)
+      (close-port port)
+      (rename-file temporary file))
+    #:unwind? #t))
 
 (define (non-empty value)
   "Return VALUE, or #f if it is #f or the empty string."

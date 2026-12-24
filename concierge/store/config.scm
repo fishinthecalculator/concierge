@@ -11,9 +11,11 @@
   #:use-module (ice-9 match)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-26)
+  #:use-module (concierge config-file)
   #:use-module (concierge hconfig)
   #:use-module (concierge store netlayers)
   #:use-module (concierge store main)
+  #:use-module ((concierge utils) #:select (non-empty))
   #:export (%configuration
             parse-options))
 
@@ -72,6 +74,28 @@ Supported netlayers: "
                        (string-join (map symbol->string supported-netlayers)
                                     ", ")
                        ".  The default is iroh.")))
+        (setting
+         (name 'sturdyref-file)
+         (handler non-empty)
+         (test (lambda (value) (or (not value) (string? value))))
+         (example "/var/lib/concierge/admin.sturdyref")
+         (default #f)
+         (synopsis "Also write the store's sturdyrefs to this file.")
+         (description "A file where the daemon writes the store's sturdyrefs, one
+per line and in the order of the --netlayer options, once they are
+ready.  The file is replaced atomically and only the daemon's user can
+read it: anyone with a sturdyref controls every secret."))
+        (setting
+         (name 'config-file)
+         (handler non-empty)
+         (test (lambda (value) (or (not value) (string? value))))
+         (example "/etc/concierge/concierge-store.scm")
+         (default #f)
+         (synopsis "The configuration file to use.")
+         (description "The configuration file to read instead of
+concierge-store.scm or concierge-store.w in $XDG_CONFIG_HOME/concierge
+(~/.config/concierge when XDG_CONFIG_HOME is not set).  The daemon reads
+it only when it uses the unix-domain-socket netlayer."))
         (switch
          (name 'list-netlayers)
          (test boolean?)
@@ -93,7 +117,10 @@ Supported netlayers: "
         (list-netlayers)
         (main (option-ref options 'state-directory)
               #:max-bloblin-files (option-ref options 'max-bloblin-files)
-              #:netlayers (option-ref options 'netlayer))))))
+              #:netlayers (option-ref options 'netlayer)
+              #:config-file (or (option-ref options 'config-file)
+                                (config-file-location 'concierge-store))
+              #:sturdyref-file (option-ref options 'sturdyref-file))))))
 
 (define* (list-netlayers #:optional (port (current-output-port)))
   "Print the names of the supported netlayers on PORT, one per line, and

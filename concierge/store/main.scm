@@ -15,7 +15,10 @@
   #:use-module ((goblins utils crypto) #:select (strong-random-bytes))
   #:use-module (goblins sleep-strategy lru)
   #:use-module (fibers conditions)
+  #:use-module ((ice-9 binary-ports) #:select (put-bytevector))
+  #:use-module (ice-9 format)
   #:use-module (ice-9 match)
+  #:use-module ((rnrs bytevectors) #:select (string->utf8))
   #:use-module (concierge actors)
   #:use-module (concierge await)
   #:use-module (concierge config-file)
@@ -29,6 +32,7 @@
             serve-store
             spawn-network-vat
             host-store
+            write-sturdyref-file
             main))
 
 (define (register-object mycapn netlayers object swiss-num)
@@ -155,9 +159,20 @@ INTRO-SOCKET, and report on ERROR-PORT if the netlayer loses it."
       (serve-store (apply spawn-mycapn netlayers)
                    netlayers store swiss-num))))
 
+(define (write-sturdyref-file file sturdyrefs)
+  "Replace FILE, atomically, with STURDYREFS, one per line, readable only
+by the current user."
+  (call-with-atomic-output-file file
+    (lambda (port)
+      (put-bytevector port
+                      (string->utf8
+                       (format #f "~{~a~%~}"
+                               (map ocapn-id->string sturdyrefs)))))))
+
 (define* (main #:optional cli-state-directory
                #:key max-bloblin-files (netlayers '(iroh))
                (config-file (config-file-location 'concierge-store))
+               sturdyref-file
                (output-port (current-output-port)))
   "Host the secrets store on NETLAYERS, a non-empty list of names from
 'supported-netlayers', keeping its state in the directory chosen by
@@ -165,7 +180,8 @@ INTRO-SOCKET, and report on ERROR-PORT if the netlayer loses it."
 MAX-BLOBLIN-FILES state files per vat, or all of them if it is #f.
 CONFIG-FILE is the configuration file, or #f for none.  It is read only
 when NETLAYERS includes unix-domain-socket, for the intro socket (see
-'intro-socket-file').
+'intro-socket-file').  When STURDYREF-FILE is a file name, also write
+the store's sturdyrefs there (see 'write-sturdyref-file').
 
 The secrets live in their own vat with sleepy actors, so idle secrets
 stay on disk.  The network vat keeps the store's swiss number and the
@@ -191,12 +207,16 @@ netlayers' identities."
           #:config-value (configured-intro-socket
                           (load-config-file 'concierge-store config-file))
           #:fallback-directory directory)))
+  (define sturdyrefs
+    (host-store network-vat store netlayers
+                #:swiss-num swiss-num
+                #:identities identities
+                #:intro-socket intro-socket))
+  (when sturdyref-file
+    (write-sturdyref-file sturdyref-file sturdyrefs))
   (for-each
    (lambda (sref)
      (format output-port "Connect to: ~a\n" (ocapn-id->string sref)))
-   (host-store network-vat store netlayers
-               #:swiss-num swiss-num
-               #:identities identities
-               #:intro-socket intro-socket))
+   sturdyrefs)
   (force-output output-port)
   (wait (make-condition)))
