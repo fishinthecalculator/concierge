@@ -73,15 +73,15 @@ raises, or 'none."
   "Seal a value with the identity derived from the SSH key in FILE, then
 unseal it with a second identity derived from the same file.  Return
 the unsealed value and the identity's public key, as text."
+  (define first (spawn-ssh-identity-vat file))
   (define-values (sealed public-keys)
-    (receive (vat seal _unseal _sealed?)
-        (spawn-ssh-identity-vat file)
-      (with-vat vat
-        (values ($ seal "concierge") ($ seal)))))
-  (receive (vat _seal unseal _sealed?)
-      (spawn-ssh-identity-vat file)
-    (list (with-vat vat ($ unseal sealed))
-          (map recipient->string public-keys))))
+    (with-vat (identity-vat first)
+      (values ($ (identity-seal first) "concierge")
+              ($ (identity-seal first)))))
+  (define second (spawn-ssh-identity-vat file))
+  (list (with-vat (identity-vat second)
+          ($ (identity-unseal second) sealed))
+        (map recipient->string public-keys)))
 
 (test-begin "recipients-ssh")
 

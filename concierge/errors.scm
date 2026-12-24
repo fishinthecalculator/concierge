@@ -9,7 +9,8 @@
   #:export (&concierge-error
             concierge-error?
             define-concierge-error
-            describe-exception))
+            describe-exception
+            exception-reason))
 
 ;; The root of every exception concierge raises.
 (define-exception-type &concierge-error &error
@@ -76,3 +77,10 @@ message and irritants; any other exception is written as is."
     ((? mystery-exception?)
      (message-and-irritants exception))
     (_ exception)))
+
+(define (exception-reason exception)
+  "Return the description of EXCEPTION, without its final period, to use
+as the reason of another exception."
+  (match (describe-exception exception)
+    ((? string? description) (string-trim-right description #\.))
+    (_ (format #f "~a" exception))))

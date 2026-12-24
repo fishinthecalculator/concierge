@@ -18,6 +18,10 @@
             &invalid-setting-error
             invalid-setting-error?
             invalid-setting-error
+            &unknown-recipient-error
+            unknown-recipient-error?
+            unknown-recipient-error
+            resolve-recipients
 
             concierge
             concierge?
@@ -55,6 +59,13 @@ REASON."
 configuration record."
   "Invalid value in the configuration file"
   (list field (format #f "~s" value)))
+
+;; Raised when --recipient names neither a public key nor an alias from
+;; the recipients file.
+(define-concierge-error (unknown-recipient-error alias)
+  "Return an &unknown-recipient-error for ALIAS."
+  "Unknown recipient: not a \"cpk:\" key or an alias in the recipients \
+file")
 
 (define (validator field valid?)
   "Return a 'sanitize' procedure for FIELD that returns its value if
@@ -270,3 +281,24 @@ of that type."
   (match (assq-ref (config-netlayers configuration) 'uds)
     (#f #f)
     (uds (uds-config-intro-socket uds))))
+
+(define (resolve-recipients texts recipients-file)
+  "Return the public keys for TEXTS, a list of strings, each a \"cpk:\"
+key or an alias from RECIPIENTS-FILE, the recipients file, or #f for
+none.  The file is only loaded if an alias is used.  Raise
+&unknown-recipient-error for an alias the file lacks, and
+&invalid-recipient-error for a malformed key."
+  (define (key-text? text)
+    (string-prefix? "cpk:" text))
+  (define aliases
+    (if (every key-text? texts)
+        '()
+        (concierge-recipients-recipients
+         (load-config-file 'concierge-recipients recipients-file))))
+  (map (lambda (text)
+         (if (key-text? text)
+             (string->recipient text)
+             (match (assoc text aliases)
+               (#f (raise-exception (unknown-recipient-error text)))
+               ((_ . key) key))))
+       texts))

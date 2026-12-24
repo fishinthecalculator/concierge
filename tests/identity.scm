@@ -15,15 +15,14 @@
 from DIRECTORY, and unseal the secret with it.  Return the unsealed
 value, whether the restarted identity kept its public key, and whether
 DIRECTORY holds the plaintext."
+  (define first (spawn-identity-vat directory))
   (define-values (sealed public-keys)
-    (receive (vat seal _unseal _sealed?)
-        (spawn-identity-vat directory)
-      (with-vat vat
-        (values ($ seal "apple") ($ seal)))))
-  (receive (vat seal unseal _sealed?)
-      (spawn-identity-vat directory)
-    (list (with-vat vat ($ unseal sealed))
-          (equal? public-keys (with-vat vat ($ seal)))
+    (with-vat (identity-vat first)
+      (values ($ (identity-seal first) "apple") ($ (identity-seal first)))))
+  (define restarted (spawn-identity-vat directory))
+  (with-vat (identity-vat restarted)
+    (list ($ (identity-unseal restarted) sealed)
+          (equal? public-keys ($ (identity-seal restarted)))
           (directory-contains-text? directory "apple"))))
 
 (define (nested-directory directory)

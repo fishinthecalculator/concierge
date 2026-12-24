@@ -51,6 +51,10 @@
                   (scheme-file "netlayers")
                   (scheme-file "intro-server")))
                (directory "main" ((scheme-file "errors")))
+               (directory "cli"
+                          ((scheme-file "errors")
+                           (scheme-file "exec")
+                           (scheme-file "operations")))
                (directory "client" ((scheme-file "errors")))
                (directory "netlayer" ((scheme-file "iroh")))
                (directory "crypto" ((scheme-file "hpke")))

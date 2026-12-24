@@ -4,353 +4,24 @@
 
 (define-module (concierge main)
   #:use-module (config)
-  #:use-module (goblins)
-  #:use-module ((goblins actor-lib joiners) #:select (all-of*))
   #:use-module (goblins ocapn ids)
-  #:use-module (concierge await)
   #:use-module (concierge client)
-  #:use-module (concierge client errors)
   #:use-module (concierge config-file)
-  #:use-module (concierge crypto-sealers)
   #:use-module (concierge errors)
   #:use-module (concierge identity)
   #:use-module (concierge main errors)
-  #:use-module (concierge recipients)
-  #:use-module ((concierge utils)
-                #:select (call-with-atomic-output-file call-with-system-error
-                          group-id mkdir-p user-id))
-  #:use-module (ice-9 binary-ports)
+  #:use-module (concierge cli exec)
+  #:use-module (concierge cli operations)
+  #:use-module ((concierge utils) #:select (group-id user-id))
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
-  #:use-module ((rnrs bytevectors)
-                #:select (bytevector? bytevector->u8-list utf8->string))
   #:use-module (srfi srfi-1)
-  #:export (read-secret-value
-            get-secret
-            fetch-secret
-            set-secret
-            remove-secret
-            list-secrets
-            grant-secret
-            drop-grant
-            resolve-recipients
-            print-identity
-            valid-environment-variable-name?
-            fetch-environment
-            exec-environment
-            main))
+  #:export (main))
 
-(define* (store-request vat vow make-request handle-value
-                        #:key error-port timeout)
-  (await-request vat
-    (lambda ()
-      (unless-severed vow make-request #:timeout timeout))
-    handle-value
-    #:error-port error-port))
-
-(define (no-secret error-port secret-name)
-  (format error-port "No secret named ~s.\n" secret-name)
-  3)
-
-;; Write VALUE, a bytevector, to OUTPUT-PORT.  A newline follows only if
-;; OUTPUT-PORT is a terminal: it keeps the shell prompt off the value, but
-;; a file or a pipe gets the exact bytes.
-(define (write-value-to-port value output-port)
-  (put-bytevector output-port value)
-  (when (isatty? output-port)
-    (newline output-port)))
-
-(define* (get-secret vat secrets-store-vow unseal secret-name
-                     #:key
-                     (output-port (current-output-port))
-                     (error-port (current-error-port))
-                     (timeout %default-timeout))
-  "Fetch the sealed value of SECRET-NAME from SECRETS-STORE-VOW, using
-VAT, open it with the crypto unsealer UNSEAL, and write its exact bytes
-to OUTPUT-PORT, followed by a newline only if OUTPUT-PORT is a
-terminal.  Block until the store answers, for at most TIMEOUT
-seconds.
-
-Return an exit code: 0 if the secret was found, 3 if there is no secret
-named SECRET-NAME, and 2 if the request failed or timed out, or UNSEAL
-cannot open the value or it is not in the format 'set-secret'
-writes."
-  (store-request vat secrets-store-vow
-    (lambda ()
-      (<- (<- secrets-store-vow 'get secret-name) 'get))
-    (lambda (sealed-value)
-      (if sealed-value
-          (on (unseal-value unseal sealed-value)
-              (lambda (value)
-                (write-value-to-port value output-port)
-                0)
-              #:promise? #t)
-          (no-secret error-port secret-name)))
-    #:error-port error-port
-    #:timeout timeout))
-
-;; Replace FILE with VALUE, a bytevector, atomically, with MODE and the
-;; user and group IDs OWNER and GROUP (-1 for unchanged).  Create FILE's
-;; missing parent directories with mode 755, masked by the umask.  Raise
-;; &secret-output-error if this fails.
-(define (write-secret-file file value mode owner group)
-  (call-with-system-error
-      (lambda (reason)
-        (secret-output-error file reason))
-    (lambda ()
-      (mkdir-p (dirname file) #:mode #o755)
-      (call-with-atomic-output-file file
-        (lambda (port)
-          (put-bytevector port value))
-        #:mode mode #:owner owner #:group group))))
-
-(define* (fetch-secret vat grant-vow unseal
-                       #:key
-                       (output-file #f)
-                       (mode #o600)
-                       (owner -1)
-                       (group -1)
-                       (output-port (current-output-port))
-                       (error-port (current-error-port))
-                       (timeout %default-timeout))
-  "Fetch the sealed value of the secret GRANT-VOW, a read-only grant,
-gives access to, using VAT, and open it with the crypto unsealer
-UNSEAL.  Block until the store answers, for at most TIMEOUT seconds.
-
-If OUTPUT-FILE is #f, write the value's exact bytes to OUTPUT-PORT,
-followed by a newline only if OUTPUT-PORT is a terminal, as
-'get-secret' does.  Otherwise, replace OUTPUT-FILE atomically with
-them, creating its missing parent directories.  OUTPUT-FILE gets MODE
-and the user and group IDs OWNER and GROUP, where -1 leaves them
-unchanged, before the value is written.  If anything fails, an existing
-OUTPUT-FILE is left alone.
-
-Return an exit code: 0 if the value was written, and 2 if the request
-failed or timed out, UNSEAL cannot open the value or it is not in the
-format 'set-secret' writes, or OUTPUT-FILE cannot be written."
-  (define (write-value value)
-    (if output-file
-        (write-secret-file output-file value mode owner group)
-        (write-value-to-port value output-port)))
-  (await-request vat
-    (lambda ()
-      (read-grant grant-vow unseal #:timeout timeout))
-    (lambda (value)
-      (write-value value)
-      0)
-    #:error-port error-port))
-
-(define* (set-secret vat secrets-store-vow seal unseal secret-name
-                     secret-value
-                     #:key
-                     (recipients '())
-                     (exact? #f)
-                     (error-port (current-error-port))
-                     (timeout %default-timeout))
-  "Store SECRET-VALUE, a bytevector, under SECRET-NAME in
-SECRETS-STORE-VOW, using VAT, sealed so the store only gets ciphertext.
-SEAL and UNSEAL are the client identity's crypto sealer and unsealer.
-Block until there is an answer, for at most TIMEOUT seconds.
-
-The value is sealed for the identity, for every recipient of the
-current value, and for RECIPIENTS, a list of public keys: setting a
-secret never drops a recipient.  If EXACT? is true, it is sealed only
-for the identity and RECIPIENTS, which drops every other recipient of
-the current value; the identity is always kept, so it cannot lock
-itself out.  Either way, the current value is read and replaced with a
-compare-and-set, so a concurrent writer cannot change its recipients
-unnoticed.
-
-Return an exit code: 0 if the secret was set and 2 if the request
-failed or timed out, UNSEAL cannot open the current value, or the
-secret changed meanwhile."
-  (define (current-sealed-value)
-    (on (<- secrets-store-vow 'get secret-name)
-        (lambda (secret)
-          (and secret (<- secret 'get)))
-        #:promise? #t))
-  (define (write-value sealed-value old-recipients)
-    (on (<- seal)
-        (lambda (own-recipients)
-          (define all-recipients
-            (delete-duplicates
-             (append own-recipients
-                     (if exact? '() old-recipients)
-                     recipients)))
-          (define sealer (spawn-crypto-sealer all-recipients))
-          ;; Send the sealed bytevector itself: a promise for it would
-          ;; reach the store as a reference into this client.
-          (on (<- secrets-store-vow 'compare-and-set secret-name
-                  sealed-value
-                  ($ sealer (envelope secret-value all-recipients)))
-              (lambda (set?)
-                (unless set?
-                  (raise-exception (secret-changed-error secret-name)))
-                set?)
-              #:promise? #t))
-        #:promise? #t))
-  (store-request vat secrets-store-vow
-    (lambda ()
-      (on (current-sealed-value)
-          (lambda (sealed-value)
-            (if sealed-value
-                (on (<- unseal sealed-value)
-                    (lambda (opened)
-                      (write-value sealed-value
-                                   (envelope-recipients opened)))
-                    #:promise? #t)
-                (write-value #f '())))
-          #:promise? #t))
-    (lambda (_) 0)
-    #:error-port error-port
-    #:timeout timeout))
-
-(define* (read-secret-value #:optional file
-                            #:key (input-port (current-input-port)))
-  "Return the value of a secret, as a bytevector holding the exact bytes
-of FILE or, when FILE is #f, of everything left in INPUT-PORT.  Raise
-&secret-file-error if FILE cannot be read."
-  (define (read-all port)
-    (match (get-bytevector-all port)
-      ((? eof-object?) #vu8())
-      (bytes bytes)))
-  (if file
-      (call-with-system-error
-          (lambda (reason)
-            (secret-file-error file reason))
-        (lambda ()
-          (call-with-input-file file read-all #:binary #t)))
-      (read-all input-port)))
-
-(define* (remove-secret vat secrets-store-vow secret-name
-                        #:key
-                        (error-port (current-error-port))
-                        (timeout %default-timeout))
-  "Remove SECRET-NAME from SECRETS-STORE-VOW, using VAT.  Block until
-there is an answer, for at most TIMEOUT seconds.
-
-Return an exit code: 0 if the secret was removed, 3 if there is no
-secret named SECRET-NAME, and 2 if the request failed or timed
-out."
-  (store-request vat secrets-store-vow
-    (lambda ()
-      (<- secrets-store-vow 'remove secret-name))
-    (lambda (removed?)
-      (if removed?
-          0
-          (no-secret error-port secret-name)))
-    #:error-port error-port
-    #:timeout timeout))
-
-(define* (grant-secret vat secrets-store-vow secret-name label
-                       #:key
-                       (output-port (current-output-port))
-                       (error-port (current-error-port))
-                       (timeout %default-timeout))
-  "Ask SECRETS-STORE-VOW, using VAT, for the read-only grant for
-SECRET-NAME scoped to LABEL, creating it the first time, and print its
-sturdyrefs, one per netlayer, to OUTPUT-PORT, one per line.  Asking
-again for the same name and label prints the same sturdyrefs.  Block
-until there is an answer, for at most TIMEOUT seconds.
-
-Return an exit code: 0 if the sturdyrefs were printed, 3 if there is no
-secret named SECRET-NAME, and 2 if the request failed or timed out, for
-example because the store rejected LABEL."
-  (store-request vat secrets-store-vow
-    (lambda ()
-      (<- secrets-store-vow 'grant secret-name label))
-    (lambda (sturdyrefs)
-      (match sturdyrefs
-        (#f (no-secret error-port secret-name))
-        (_
-         (for-each (lambda (sturdyref)
-                     (format output-port "~a\n" sturdyref))
-                   sturdyrefs)
-         0)))
-    #:error-port error-port
-    #:timeout timeout))
-
-(define* (drop-grant vat secrets-store-vow secret-name label
-                     #:key
-                     (error-port (current-error-port))
-                     (timeout %default-timeout))
-  "Drop the grant for SECRET-NAME scoped to LABEL from SECRETS-STORE-VOW,
-using VAT.  Its sturdyrefs keep working until the store restarts.  Block
-until there is an answer, for at most TIMEOUT seconds.
-
-Return an exit code: 0 if the grant was dropped, 3 if there was no such
-grant, and 2 if the request failed or timed out."
-  (store-request vat secrets-store-vow
-    (lambda ()
-      (<- secrets-store-vow 'drop-grant secret-name label))
-    (lambda (dropped?)
-      (if dropped?
-          0
-          (begin
-            (format error-port "No grant labeled ~s for the secret ~s.\n"
-                    label secret-name)
-            3)))
-    #:error-port error-port
-    #:timeout timeout))
-
-(define* (list-secrets vat secrets-store-vow
-                       #:key
-                       (output-port (current-output-port))
-                       (error-port (current-error-port))
-                       (timeout %default-timeout))
-  "Print the names of all secrets in SECRETS-STORE-VOW, using VAT, to
-OUTPUT-PORT, one per line and sorted.  Print nothing if there are none.
-Block until there is an answer, for at most TIMEOUT seconds.
-
-Return an exit code: 0 if the names were listed, even if there are
-none, and 2 if the request failed or timed out."
-  (store-request vat secrets-store-vow
-    (lambda ()
-      (<- secrets-store-vow 'list))
-    (lambda (names)
-      (for-each (lambda (name)
-                  (format output-port "~a\n" name))
-                names)
-      0)
-    #:error-port error-port
-    #:timeout timeout))
-
-(define (resolve-recipients texts recipients-file)
-  "Return the public keys for TEXTS, a list of strings, each a \"cpk:\"
-key or an alias from RECIPIENTS-FILE, the recipients file, or #f for
-none.  The file is only loaded if an alias is used.  Raise
-&unknown-recipient-error for an alias the file lacks, and
-&invalid-recipient-error for a malformed key."
-  (define (key-text? text)
-    (string-prefix? "cpk:" text))
-  (define aliases
-    (if (every key-text? texts)
-        '()
-        (concierge-recipients-recipients
-         (load-config-file 'concierge-recipients recipients-file))))
-  (map (lambda (text)
-         (if (key-text? text)
-             (string->recipient text)
-             (match (assoc text aliases)
-               (#f (raise-exception (unknown-recipient-error text)))
-               ((_ . key) key))))
-       texts))
-
-;; Return the vat and the crypto sealer triplet of the identity OPTIONS
-;; selects.
 (define (open-identity options)
   (load-identity #:directory (option-ref options 'identity-directory)
                  #:ssh-key-file (option-ref options 'ssh-host-key)))
-
-(define* (print-identity seal #:key (output-port (current-output-port)))
-  "Print the public key SEAL seals for, in the \"cpk:\" format, to
-OUTPUT-PORT.  SEAL is the crypto sealer of an identity, and this
-procedure is supposed to be called inside its vat.  Return 0."
-  (for-each (lambda (key)
-              (format output-port "~a\n" (recipient->string key)))
-            ($ seal))
-  0)
 
 ;; Call THUNK and return its value.  If it raises a concierge error,
 ;; print it to the current error port and return 2.
@@ -373,34 +44,22 @@ for none.  COMMAND is the program and arguments 'exec' runs, the list
 of strings after \"--\" on its command line.  Return 2 without
 connecting if SUBCOMMAND needs a store and none was given."
   (define secrets-store-sref-arg (option-ref options 'store))
-  (match (list subcommand secrets-store-sref-arg)
-    (("identity" _)
-     (report-errors
-      (lambda ()
-        ;; The vat runs on its own thread, which does not see this
-        ;; thread's current output port.
-        (define output-port (current-output-port))
-        (receive (vat seal _unseal _sealed?)
-            (open-identity options)
-          (with-vat vat
-            (print-identity seal #:output-port output-port))))))
-    ;; 'fetch' takes a grant, not a store.
-    (("fetch" _)
-     (report-errors
-      (lambda ()
-        (run-fetch options config-file))))
-    ;; 'exec' takes grants, not a store.
-    (("exec" _)
-     (report-errors
-      (lambda ()
-        (run-exec options command config-file))))
-    ((_ #f)
-     (format (current-error-port)
-             "No store given: pass --store=<sturdyref>.\n")
-     2)
-    (_
-     (report-errors
-      (lambda ()
+  (report-errors
+   (lambda ()
+     (match (list subcommand secrets-store-sref-arg)
+       (("identity" _)
+        (print-identity (open-identity options)))
+       ;; 'fetch' takes a grant, not a store.
+       (("fetch" _)
+        (run-fetch options config-file))
+       ;; 'exec' takes grants, not a store.
+       (("exec" _)
+        (run-exec options command config-file))
+       ((_ #f)
+        (format (current-error-port)
+                "No store given: pass --store=<sturdyref>.\n")
+        2)
+       (_
         (connect-and-run subcommand secrets-store-sref-arg options
                          config-file recipients-file))))))
 
@@ -436,16 +95,15 @@ connecting if SUBCOMMAND needs a store and none was given."
     ;; connecting.
     (define uid (if owner (user-id owner) -1))
     (define gid (if group (group-id group) -1))
-    (receive (_identity-vat _seal unseal _sealed?)
-        (open-identity options)
-      (receive (vat grant-vow)
-          (enliven grant-sref-arg config-file)
-        (fetch-secret vat grant-vow unseal
-                      #:output-file output-file
-                      #:mode (or mode #o600)
-                      #:owner uid
-                      #:group gid
-                      #:timeout (option-ref options 'timeout)))))
+    (define unseal (identity-unseal (open-identity options)))
+    (receive (vat grant-vow)
+        (enliven grant-sref-arg config-file)
+      (fetch-secret vat grant-vow unseal
+                    #:output-file output-file
+                    #:mode (or mode #o600)
+                    #:owner uid
+                    #:group gid
+                    #:timeout (option-ref options 'timeout))))
   (match (list grant-sref-arg output-file (or owner group mode))
     ((#f _ _)
      (format (current-error-port)
@@ -457,102 +115,6 @@ connecting if SUBCOMMAND needs a store and none was given."
      2)
     (_ (fetch))))
 
-;;; The exec subcommand.
-
-(define (valid-environment-variable-name? name)
-  "Return #t if NAME is a string that can name an environment variable:
-it is not empty and has no \"=\" or NUL character.  Names are bytes to
-the system, so any script is fine."
-  (and (string? name)
-       (not (string-null? name))
-       (not (string-index name (char-set #\= #\nul)))))
-
-;; Return VALUE, a secret's bytevector, as a string to give VARIABLE.
-;; Raise &environment-value-error if it contains a NUL byte or is not
-;; valid UTF-8: an environment variable cannot hold it.
-(define (environment-value variable value)
-  (match (find zero? (bytevector->u8-list value))
-    (0 (raise-exception
-        (environment-value-error variable "it contains a NUL byte")))
-    (#f (guard (exception
-                ((eq? (exception-kind exception) 'decoding-error)
-                 (raise-exception
-                  (environment-value-error variable
-                                           "it is not valid UTF-8"))))
-          (utf8->string value)))))
-
-;; Return the description of EXCEPTION, without its final period, to
-;; use as the reason of another exception.
-(define (exception-reason exception)
-  (match (describe-exception exception)
-    ((? string? description) (string-trim-right description #\.))
-    (_ (format #f "~a" exception))))
-
-(define* (fetch-environment vat grant-vows unseal
-                            #:key (timeout %default-timeout))
-  "Fetch, using VAT, the secrets GRANT-VOWS give access to, all at once,
-and open them with the crypto unsealer UNSEAL.  GRANT-VOWS is an alist
-from the name of an environment variable to a vow for a read-only
-grant.  Block until every value has arrived, for at most TIMEOUT
-seconds in all.
-
-Return an alist from each name to its value, a string, in the order of
-GRANT-VOWS.  Raise &grant-fetch-error, naming the variable, if a grant
-cannot be fetched or its value opened, and &environment-value-error if
-a value contains a NUL byte or is not valid UTF-8."
-  (define (fetch variable grant-vow)
-    (on (read-grant grant-vow unseal #:timeout timeout)
-        (lambda (value)
-          (cons variable (environment-value variable value)))
-        #:catch
-        (lambda (exception)
-          (raise-exception
-           (grant-fetch-error variable (exception-reason exception))))
-        #:promise? #t))
-  ;; Every fetch starts in this turn, so their timeouts end together.
-  (await-promise vat
-    (lambda ()
-      (all-of* (map (match-lambda
-                      ((variable . grant-vow) (fetch variable grant-vow)))
-                    grant-vows)))))
-
-(define (exec-environment environment variables)
-  "Return ENVIRONMENT, a list of \"NAME=VALUE\" strings as 'environ'
-returns, with VARIABLES, an alist from names to string values, added
-at its end in their order.  A variable of ENVIRONMENT with the name of
-one of VARIABLES is dropped."
-  (define (entry-name entry)
-    (match (string-index entry #\=)
-      (#f entry)
-      (index (substring entry 0 index))))
-  (append (remove (lambda (entry)
-                    (assoc (entry-name entry) variables))
-                  environment)
-          (map (match-lambda
-                 ((name . value) (string-append name "=" value)))
-               variables)))
-
-;; Return the file to run for PROGRAM: PROGRAM itself if it has a slash,
-;; and otherwise the first file of that name in the directories of PATH,
-;; a string like $PATH or #f.  Raise &program-error if there is none.
-(define (program-file program path)
-  (if (string-index program #\/)
-      program
-      (or (and path (search-path (parse-path path) program))
-          (raise-exception (program-error program "not found in $PATH")))))
-
-;; Replace this process with FILE, run with ARGUMENTS, the first being
-;; the program's name, and ENVIRONMENT, a list of "NAME=VALUE" strings.
-;; Raise &program-error if the system refuses.
-(define (execute file arguments environment)
-  ;; Buffered output would be lost.
-  (flush-all-ports)
-  (call-with-system-error
-      (lambda (reason)
-        (program-error (car arguments) reason))
-    (lambda ()
-      (apply execle file environment arguments))))
-
 (define (run-exec options command config-file)
   "Run the 'exec' subcommand with OPTIONS and COMMAND, the program and its
 arguments.  Return 2 if anything fails; on success, never return."
@@ -563,16 +125,15 @@ arguments.  Return 2 if anything fails; on success, never return."
     (define environment (environ))
     ;; Find the program before creating an identity or connecting.
     (define file (program-file program (getenv "PATH")))
-    (receive (_identity-vat _seal unseal _sealed?)
-        (open-identity options)
-      (receive (vat grant-vows)
-          (enliven-sref-args (map cdr variables) config-file)
-        (define secrets
-          (fetch-environment vat (map cons (map car variables) grant-vows)
-                             unseal
-                             #:timeout (option-ref options 'timeout)))
-        (execute file (cons program arguments)
-                 (exec-environment environment secrets)))))
+    (define unseal (identity-unseal (open-identity options)))
+    (receive (vat grant-vows)
+        (enliven-sref-args (map cdr variables) config-file)
+      (define secrets
+        (fetch-environment vat (map cons (map car variables) grant-vows)
+                           unseal
+                           #:timeout (option-ref options 'timeout)))
+      (execute file (cons program arguments)
+               (exec-environment environment secrets))))
   (match (list variables command)
     ((() _)
      (format (current-error-port)
@@ -593,25 +154,27 @@ its exit code."
   (define timeout (option-ref options 'timeout))
   (define-values (vat secrets-store-vow)
     (enliven secrets-store-sref-arg config-file))
+  (define (run-set)
+    (define identity (open-identity options))
+    (define recipients
+      (resolve-recipients (option-ref options 'recipient) recipients-file))
+    (set-secret vat secrets-store-vow
+                (identity-seal identity) (identity-unseal identity)
+                secret-name
+                (read-secret-value (option-ref options 'file))
+                #:recipients recipients
+                #:exact? (option-ref options 'exact)
+                #:timeout timeout))
   ;; Only 'get' and 'set' need the identity, so the others never create
   ;; one.
   (match subcommand
     ("get"
-     (receive (_vat _seal unseal _sealed?)
-         (open-identity options)
-       (get-secret vat secrets-store-vow unseal secret-name
-                   #:timeout timeout)))
+     (get-secret vat secrets-store-vow
+                 (identity-unseal (open-identity options))
+                 secret-name
+                 #:timeout timeout))
     ("set"
-     (receive (_vat seal unseal _sealed?)
-         (open-identity options)
-       (define recipients
-         (resolve-recipients (option-ref options 'recipient)
-                             recipients-file))
-       (set-secret vat secrets-store-vow seal unseal secret-name
-                   (read-secret-value (option-ref options 'file))
-                   #:recipients recipients
-                   #:exact? (option-ref options 'exact)
-                   #:timeout timeout)))
+     (run-set))
     ("remove"
      (remove-secret vat secrets-store-vow secret-name
                     #:timeout timeout))

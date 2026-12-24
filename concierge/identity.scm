@@ -6,19 +6,27 @@
   #:use-module (goblins persistence-store bloblin)
   #:use-module (concierge crypto-sealers)
   #:use-module (concierge errors)
+  #:use-module ((concierge recipients) #:select (recipient->string))
   #:use-module (concierge recipients ssh)
   #:use-module (concierge utils)
   #:use-module (ice-9 exceptions)
   #:use-module (ice-9 match)
   #:use-module (ice-9 receive)
+  #:use-module (srfi srfi-9)
   #:export (&identity-directory-error
             identity-directory-error?
             &conflicting-identity-options-error
             conflicting-identity-options-error?
+            identity?
+            identity-vat
+            identity-seal
+            identity-unseal
+            identity-sealed?
             identity-directory
             spawn-identity-vat
             spawn-ssh-identity-vat
-            load-identity))
+            load-identity
+            print-identity))
 
 ;;; The client's identity: a crypto sealer triplet in a persistent vat.
 ;;; The client seals values before sending them to the store and unseals
@@ -39,6 +47,14 @@ HOME")
 (define-concierge-error (conflicting-identity-options-error)
   "Give either --identity-directory or --ssh-host-key, not both")
 
+(define-record-type <identity>
+  (make-identity vat seal unseal sealed?)
+  identity?
+  (vat identity-vat)
+  (seal identity-seal)
+  (unseal identity-unseal)
+  (sealed? identity-sealed?))
+
 (define* (identity-directory #:key (getenv getenv))
   "Return the directory where the client keeps its identity:
 $XDG_DATA_HOME/concierge/identity, else
@@ -54,16 +70,18 @@ losing it cannot be undone.  GETENV can be replaced in tests."
 (define (spawn-identity-vat directory)
   "Spawn a persistent vat holding the identity kept in a Bloblin store in
 DIRECTORY, creating DIRECTORY and a new identity the first time.  Return
-four values: the vat and the seal, unseal, and check capabilities of the
-identity's crypto sealer triplet."
+an identity: the vat and the seal, unseal, and check capabilities of its
+crypto sealer triplet."
   (mkdir-p directory)
-  (spawn-persistent-vat crypto-sealers-env
-                        spawn-crypto-sealer-triplet
-                        (make-bloblin-store directory)))
+  (receive (vat seal unseal sealed?)
+      (spawn-persistent-vat crypto-sealers-env
+                            spawn-crypto-sealer-triplet
+                            (make-bloblin-store directory))
+    (make-identity vat seal unseal sealed?)))
 
 (define (spawn-ssh-identity-vat file)
   "Spawn a vat holding an identity derived from the unencrypted ed25519
-SSH private key in FILE.  Return four values, like
+SSH private key in FILE.  Return an identity, like
 'spawn-identity-vat'.  Nothing is persisted.  Raise
 &invalid-ssh-key-error or &encrypted-ssh-key-error if FILE cannot be
 used."
@@ -75,11 +93,10 @@ used."
   (receive (seal unseal sealed?)
       (with-vat vat
         (spawn-crypto-sealer-triplet #:keys keys))
-    (values vat seal unseal sealed?)))
+    (make-identity vat seal unseal sealed?)))
 
 (define* (load-identity #:key directory ssh-key-file)
-  "Return four values, like 'spawn-identity-vat', for the client's
-identity: the one derived from the SSH private key in SSH-KEY-FILE if
+  "Return the client's identity, like 'spawn-identity-vat': the one derived from the SSH private key in SSH-KEY-FILE if
 it is given, else the one kept in DIRECTORY if it is given, else the one
 in 'identity-directory'.  Raise &conflicting-identity-options-error if
 both DIRECTORY and SSH-KEY-FILE are given."
@@ -88,3 +105,13 @@ both DIRECTORY and SSH-KEY-FILE are given."
     ((directory #f) (spawn-identity-vat directory))
     ((#f ssh-key-file) (spawn-ssh-identity-vat ssh-key-file))
     (_ (raise-exception (conflicting-identity-options-error)))))
+
+(define* (print-identity identity
+                         #:key (output-port (current-output-port)))
+  "Print the public key IDENTITY seals for, in the \"cpk:\" format, to
+OUTPUT-PORT.  This is supposed to be called outside a vat.  Return 0."
+  (with-vat (identity-vat identity)
+    (for-each (lambda (key)
+                (format output-port "~a\n" (recipient->string key)))
+              ($ (identity-seal identity))))
+  0)

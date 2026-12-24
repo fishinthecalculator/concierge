@@ -10,6 +10,7 @@
   #:use-module (concierge hconfig)
   #:use-module ((concierge client) #:select (%default-timeout))
   #:use-module (concierge main)
+  #:use-module ((concierge cli exec) #:select (valid-environment-variable-name?))
   #:use-module (concierge utils)
   #:use-module (srfi srfi-1)
   #:use-module (ice-9 match)

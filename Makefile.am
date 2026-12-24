@@ -30,6 +30,9 @@ SOURCES = concierge/store/main.scm \
           concierge/store/netlayers.scm \
           concierge/store/intro-server.scm \
           concierge/main/errors.scm \
+          concierge/cli/errors.scm \
+          concierge/cli/exec.scm \
+          concierge/cli/operations.scm \
           concierge/client/errors.scm \
           concierge/netlayer/iroh.scm \
           concierge/crypto/hpke.scm \

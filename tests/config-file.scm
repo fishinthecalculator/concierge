@@ -6,7 +6,6 @@
   #:use-module ((concierge config) #:select (%configuration))
   #:use-module (concierge config-file)
   #:use-module (concierge main)
-  #:use-module (concierge main errors)
   #:use-module (concierge recipients)
   #:use-module (ice-9 exceptions)
   #:use-module (srfi srfi-64)

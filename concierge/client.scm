@@ -308,10 +308,9 @@ TIMEOUT, CONFIG-FILE, and CONNECT are as for '^grant-reader' and
     (if (string? sturdyref) (string->ocapn-id sturdyref) sturdyref))
   (define unsealer
     (or unseal
-        (receive (_vat _seal identity-unseal _sealed?)
-            (load-identity #:directory identity-directory
-                           #:ssh-key-file ssh-host-key)
-          identity-unseal)))
+        (identity-unseal
+         (load-identity #:directory identity-directory
+                        #:ssh-key-file ssh-host-key))))
   (define vat (spawn-vat))
   (make-grant vat
               (with-vat vat
