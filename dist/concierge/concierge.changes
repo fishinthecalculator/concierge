@@ -1,0 +1,9 @@
+-------------------------------------------------------------------
+Wed Dec  2 23:41:57 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
+
+- Rename the concierge-daemon program to concierge-store
+
+-------------------------------------------------------------------
+Wed Dec  2 21:55:00 UTC 2026 - Giacomo Leidi <giacomo.leidi@suse.com>
+
+- Initial package of concierge from the hackweek26 branch
