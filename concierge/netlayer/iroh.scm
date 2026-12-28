@@ -266,9 +266,11 @@ bi-stream is SEND and RECV."
 
 (define (accept-connections endpoint accepted)
   "Accept connections on ENDPOINT until it closes, and put each connection
-with its bi-stream, as a list, on the ACCEPTED channel."
-  (match (endpoint-accept endpoint)
-    (#f #f)
+with its bi-stream, as a list, on the ACCEPTED channel.  An
+@code{&iroh-incoming-error}, is not fatal: keep accepting."
+  (match (guard (exception ((iroh-incoming-error? exception) #f))
+           (endpoint-accept endpoint))
+    (#f (accept-connections endpoint accepted))
     (connection
      (call-with-new-thread
       (lambda ()
