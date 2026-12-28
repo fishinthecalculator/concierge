@@ -36,9 +36,6 @@ SOURCES = concierge/store/main.scm \
           concierge/cli/store-file.scm \
           concierge/client/errors.scm \
           concierge/netlayer/iroh.scm \
-          concierge/sealing-scheme/age.scm \
-          concierge/crypto-sealers.scm \
-          concierge/sealing-scheme.scm \
           concierge/recipients.scm \
           concierge/identity.scm \
           concierge/errors.scm \
@@ -58,7 +55,6 @@ TESTS = tests/store.scm \
         tests/client.scm \
         tests/config-file.scm \
         tests/store-file.scm \
-        tests/crypto-sealers.scm \
         tests/identity.scm \
         tests/recipients.scm
 
@@ -81,7 +77,6 @@ info_TEXINFOS = doc/concierge.texi
 EXTRA_DIST = README.org \
              README \
              COPYING \
-             LICENSES/Apache-2.0.txt \
              hall.scm \
              .guix-channel \
              .guix-authorizations \

@@ -13,6 +13,7 @@
   (dependencies
     (("guile-config" (config))
      ("guile-goblins" (goblins))
+     ("goblins-crypto-sealers.git" (goblins-crypto-sealers))
      ("guile-gnutls" (gnutls))))
   (skip (".envrc"
          "^\\.dir-locals\\.el$"
@@ -58,9 +59,6 @@
                            (scheme-file "store-file")))
                (directory "client" ((scheme-file "errors")))
                (directory "netlayer" ((scheme-file "iroh")))
-               (directory "sealing-scheme" ((scheme-file "age")))
-               (scheme-file "crypto-sealers")
-               (scheme-file "sealing-scheme")
                (scheme-file "recipients")
                (scheme-file "identity")
                (scheme-file "errors")
@@ -82,7 +80,6 @@
                     (scheme-file "client")
                     (scheme-file "config-file")
                     (scheme-file "store-file")
-                    (scheme-file "crypto-sealers")
                     (scheme-file "identity")
                     (scheme-file "recipients")))))
          (programs
@@ -94,7 +91,6 @@
            ((org-file "README")
             (symlink "README" "README.org")
             (text-file "COPYING")
-            (directory "LICENSES" ((text-file "Apache-2.0.txt")))
             (directory "doc" ((texi-file "concierge")))))
          (infrastructure
            ((scheme-file "hall")

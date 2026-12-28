@@ -10,7 +10,7 @@
   #:use-module (concierge actors)
   #:use-module (concierge await)
   #:use-module (concierge config)
-  #:use-module (concierge crypto-sealers)
+  #:use-module (goblins-crypto-sealers)
   #:use-module ((concierge identity) #:select (%sealing-scheme))
   #:use-module (concierge errors)
   #:use-module (concierge main)

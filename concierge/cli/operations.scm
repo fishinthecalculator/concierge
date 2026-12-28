@@ -6,9 +6,10 @@
   #:use-module (goblins)
   #:use-module (concierge await)
   #:use-module (concierge client)
-  #:use-module (concierge crypto-sealers)
+  #:use-module (goblins-crypto-sealers)
   #:use-module ((concierge identity) #:select (%sealing-scheme))
   #:use-module (concierge cli errors)
+  #:use-module ((concierge client errors) #:select (unseal-error))
   #:use-module ((concierge utils)
                 #:select (call-with-atomic-output-file call-with-system-error
                           mkdir-p))
@@ -186,6 +187,11 @@ secret changed meanwhile."
                     (lambda (opened)
                       (write-value sealed-value
                                    (envelope-recipients opened)))
+                    #:catch
+                    (lambda (exception)
+                      (raise-exception (if (crypto-unseal-error? exception)
+                                           (unseal-error)
+                                           exception)))
                     #:promise? #t)
                 (write-value #f '())))
           #:promise? #t))

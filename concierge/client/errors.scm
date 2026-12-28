@@ -13,6 +13,9 @@
             &store-timeout-error
             store-timeout-error?
             store-timeout-error
+            &unseal-error
+            unseal-error?
+            unseal-error
             &invalid-envelope-error
             invalid-envelope-error?
             invalid-envelope-error))
@@ -40,6 +43,13 @@ reason CapTP gave for the severance."
 SECONDS."
   "Timed out waiting for the store"
   (list (format #f "~a seconds" seconds)))
+
+;; Raised when an unsealer cannot open a value: it was sealed for other
+;; recipients or under another scheme, was changed, or is not a sealed
+;; value.
+(define-concierge-error (unseal-error)
+  "Cannot unseal: the value is not sealed for this unsealer, or was \
+changed")
 
 ;; Raised when an unsealed value is not a secret envelope.
 (define-concierge-error (invalid-envelope-error)

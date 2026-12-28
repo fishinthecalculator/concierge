@@ -19,6 +19,16 @@
   ;; XXX: guix-records has no .guix-authorizations yet, so it cannot have
   ;; a channel introduction and is not authenticated.
   (channel
+   (name goblins-crypto-sealers)
+   (url "https://codeberg.org/fishinthecalculator/goblins-crypto-sealers.git")
+   (branch "main")
+   ;; Enable signature verification:
+   (introduction
+    (channel-introduction
+     (version 0)
+     (commit "3e7d5062bcbb519d69ab13b4f9ac38f68c18c622")
+     (signer "50E1 7BE0 D210 C883 D675  3150 4A3D 07EF D05C 4045"))))
+  (channel
    (name guix-records)
    (url "https://codeberg.org/fishinthecalculator/guix-records.git")
    (branch "main"))))

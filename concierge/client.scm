@@ -11,6 +11,7 @@
   #:use-module (goblins ocapn ids)
   #:use-module (goblins ocapn netlayer unix-domain-socket)
   #:use-module ((iroh) #:select (generate-secret-key))
+  #:use-module ((goblins-crypto-sealers) #:select (crypto-unseal-error?))
   #:use-module (concierge await)
   #:use-module (concierge client errors)
   #:use-module (concierge config-file)
@@ -212,7 +213,15 @@ the sealed value, so the store never learns them and cannot add one."
   "Return a promise for the value in SEALED-VALUE, an envelope sealed by
 the concierge command line, opened with the crypto unsealer UNSEAL.  It
 breaks with &unseal-error or &invalid-envelope-error."
-  (on (<- unseal sealed-value) envelope-value #:promise? #t))
+  (on (<- unseal sealed-value) envelope-value
+      #:catch
+      (lambda (exception)
+        ;; The crypto sealers raise their own &crypto-unseal-error, which
+        ;; carries no message.  Translate it to concierge's error.
+        (raise-exception (if (crypto-unseal-error? exception)
+                             (unseal-error)
+                             exception)))
+      #:promise? #t))
 
 (define* (read-grant vow unseal #:key (timeout %default-timeout))
   "Return a promise for the value of the secret VOW, a vow for a

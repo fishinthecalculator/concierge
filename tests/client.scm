@@ -13,7 +13,7 @@
   #:use-module (concierge await)
   #:use-module (concierge client)
   #:use-module (concierge client errors)
-  #:use-module (concierge crypto-sealers)
+  #:use-module (goblins-crypto-sealers)
   #:use-module ((concierge identity) #:select (%sealing-scheme))
   #:use-module (concierge errors)
   #:use-module (concierge store main)
