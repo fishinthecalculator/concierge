@@ -10,7 +10,7 @@ export LC_ALL=C.UTF-8
 exec @GUILE@ --no-auto-compile -s "$0" "$@"
 !#
 ;;; SPDX-License-Identifier: AGPL-3.0-or-later
-;;; Copyright © 2024 Giacomo Leidi <goodoldpaul@autistici.org>
+;;; Copyright © 2024 Giacomo Leidi <therewasa@fishinthecalculator.me>
 ;;; Copyright © 2026 SUSE LLC
 
 (define-module (concierge-store)

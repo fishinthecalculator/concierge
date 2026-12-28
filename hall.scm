@@ -4,7 +4,7 @@
   (postfix "")
   (version "0.1.0")
   (author "Giacomo Leidi")
-  (email "goodoldpaul@autistici.org")
+  (email "therewasa@fishinthecalculator.me")
   (copyright (2024))
   (synopsis "")
   (description "")
