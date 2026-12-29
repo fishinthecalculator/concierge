@@ -8,7 +8,6 @@
   #:use-module (goblins ocapn captp)
   #:use-module (goblins ocapn ids)
   #:use-module (goblins ocapn netlayer fake)
-  #:use-module (fibers channels)
   #:use-module (concierge actors)
   #:use-module (concierge await)
   #:use-module (concierge store main)
@@ -37,17 +36,12 @@ resolves."
    ((self-location? loc) (same-peer-location? location loc))
    ((setup _conn-establisher) #t)))
 
-(define (make-node network-vat network name)
+(define (make-node network name)
   "Spawn a vat with a fake netlayer called NAME on NETWORK, a
-'^fake-network' living in NETWORK-VAT.  Return the vat, its mycapn, and
-the netlayer."
+'^fake-network'.  Return the vat, its mycapn, and the netlayer."
   (define vat (spawn-vat #:name name))
-  (define new-conn-ch (make-channel))
-  (with-vat network-vat
-    ($ network 'register name new-conn-ch))
   (define netlayer
-    (with-vat vat
-      (spawn ^fake-netlayer name network new-conn-ch)))
+    (with-vat vat (spawn-fake-netlayer network name)))
   (values vat (with-vat vat (spawn-mycapn netlayer)) netlayer))
 
 (define (register-twice)

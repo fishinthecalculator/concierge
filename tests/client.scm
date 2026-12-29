@@ -57,7 +57,7 @@ Return the admin sturdyref, the node's vat, and its netlayer."
                             (spawn ^secrets-store))
                           memory-store))
   (define-values (vat mycapn netlayer)
-    (make-node network-vat network "store"))
+    (make-node network "store"))
   (define cell (with-vat vat (spawn ^cell swiss-num)))
   (values (car (await-promise vat
                  (lambda ()
@@ -69,7 +69,7 @@ Return the admin sturdyref, the node's vat, and its netlayer."
   "Enliven SREF, a sturdyref or its string, from a new node and send it
 MESSAGE with ARGS.  Return the answer."
   (define-values (vat mycapn _netlayer)
-    (make-node network-vat network (symbol->string (gensym "admin-"))))
+    (make-node network (symbol->string (gensym "admin-"))))
   (define sturdyref
     (if (string? sref) (string->ocapn-id sref) sref))
   (await-promise vat
@@ -83,10 +83,8 @@ reader's vat, if given."
   (lambda (sturdyref)
     (when counter
       ($ counter (1+ ($ counter))))
-    (<- (spawn-mycapn (spawn ^fake-netlayer
-                             (symbol->string (gensym "reader-"))
-                             network
-                             (make-channel)))
+    (<- (spawn-mycapn
+         (spawn-fake-netlayer network (symbol->string (gensym "reader-"))))
         'enliven sturdyref)))
 
 (define (silent-connect counter)

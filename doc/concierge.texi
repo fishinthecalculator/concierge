@@ -111,11 +111,18 @@ rotate the secret and seal it without them (@command{concierge secret set
 --exact}).
 
 @item Senders are not authenticated.
-Values are sealed with HPKE in base mode, which doesn't authenticate the
-sender.  A grantee colluding with the store, or anyone holding the admin
-sturdyref, could write an envelope that lists an extra recipient, and the
-admin's next @command{concierge secret set} would keep it.  Fixing this needs
-sender authentication, with HPKE's Auth mode or Ed25519 signatures.
+Values are sealed with age, which doesn't authenticate the sender.  A
+grantee colluding with the store, or anyone holding the admin sturdyref,
+could write an envelope that lists an extra recipient, and the admin's
+next @command{concierge secret set} would keep it.  Fixing this needs
+sender authentication, for example by signing the envelope with Ed25519.
+
+@item Write access is not scoped.
+Only the admin sturdyref can write: @command{concierge secret set} and
+@command{concierge secret remove} overwrite and remove any secret.  There
+is no capability scoped to one identity's own secrets, so a client cannot
+be limited to managing only its own.  Adding one is a future improvement;
+it needs sender authentication first, so the store can tell writers apart.
 
 @item The unix-domain-socket netlayer is not encrypted.
 CapTP runs in plaintext over the socket, between processes of one machine.

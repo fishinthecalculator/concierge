@@ -36,9 +36,9 @@
 (define network (with-vat network-vat (spawn ^fake-network)))
 
 (define-values (store-vat store-mycapn store-netlayer)
-  (make-node network-vat network "store"))
+  (make-node network "store"))
 (define-values (client-vat client-mycapn client-netlayer)
-  (make-node network-vat network "client"))
+  (make-node network "client"))
 
 (define-values (seal unseal sealed?)
   (with-vat client-vat (spawn-crypto-sealer-triplet %sealing-scheme)))

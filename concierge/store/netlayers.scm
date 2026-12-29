@@ -80,12 +80,12 @@ from the vat of IDENTITIES."
     (identity identity)))
 
 (define (identity-key identities name)
-  "Return the private key called NAME in IDENTITIES, a '^ghash' from
-names to private key data.  If there is none yet, create it.
+  "Return the key pair called NAME in IDENTITIES, a '^ghash' from
+names to key pairs.  If there is none yet, create it.
 Call this procedure from the vat of IDENTITIES."
-  (data->private-key
+  (import-key-pair
    (stored-identity identities name
-                    (lambda () (private-key->data (generate-key-pair))))))
+                    (lambda () (export-key-pair (generate-key-pair))))))
 
 (define (netlayer-for name identities)
   "Return the netlayer called NAME.  Call this procedure from the network vat.

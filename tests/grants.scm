@@ -35,7 +35,7 @@ Return the admin sturdyref."
                             (spawn ^secrets-store))
                           memory-store))
   (define-values (vat mycapn netlayer)
-    (make-node network-vat network "store"))
+    (make-node network "store"))
   (define cell (with-vat vat (spawn ^cell swiss-num)))
   (car (await-promise vat
          (lambda ()
@@ -45,7 +45,7 @@ Return the admin sturdyref."
   "Enliven SREF, a sturdyref or its string, from a new node called NAME
 and send it MESSAGE with ARGS.  Return the answer."
   (define-values (vat mycapn _netlayer)
-    (make-node network-vat network name))
+    (make-node network name))
   (define sturdyref
     (if (string? sref) (string->ocapn-id sref) sref))
   (await-promise vat
